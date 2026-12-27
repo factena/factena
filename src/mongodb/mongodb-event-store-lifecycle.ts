@@ -33,6 +33,7 @@ export abstract class MongoEventStoreLifecycle {
   private readonly liveReads = new Set<Promise<void>>();
   protected readonly subscriptionNotifier = new MongoSubscriptionNotifier();
   private closingClient?: Promise<void>;
+  private connecting?: Promise<void>;
 
   protected readonly scavengeEnabled =
     process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE === 'true';
@@ -121,14 +122,41 @@ export abstract class MongoEventStoreLifecycle {
       throw new Error('Unsafe MongoDB test write authorization configuration');
     }
 
-    await this.infrastructure.connect();
+    if (this.shuttingDown) {
+      throw new Error('MongoDB lifecycle is closed');
+    }
+
+    const connect = this.infrastructure.connect();
+
+    this.connecting = connect.then(
+      () => {},
+      () => {},
+    );
+    await connect;
+
+    if (this.shuttingDown) {
+      throw new Error('MongoDB lifecycle is closed');
+    }
 
     try {
       await this.subscriptionNotifier.start(
         this.infrastructure.getSubscriptionDatabase(),
       );
     } catch (error) {
-      await this.infrastructure.close();
+      // Reuse the bounded shutdown response, retaining its underlying drain
+      // after timeout. A pending hello must settle before either client closes.
+      try {
+        await this.onModuleDestroy();
+      } catch {
+        process.exitCode = 1;
+
+        try {
+          console.error('MongoDB startup cleanup failed');
+        } catch {
+          /* Diagnostics cannot replace the startup error. */
+        }
+      }
+
       throw error;
     }
   }
@@ -157,9 +185,9 @@ export abstract class MongoEventStoreLifecycle {
     const drained = Promise.all([
       groups,
       admission,
-      this.subscriptionNotifier
-        .close()
-        .then(() => this.infrastructure.closeSubscriptionClient()),
+      Promise.all([this.subscriptionNotifier.close(), this.connecting]).then(
+        () => this.infrastructure.closeSubscriptionClient(),
+      ),
       ...this.liveOrdinary,
       ...this.liveReads,
       ...tasks,

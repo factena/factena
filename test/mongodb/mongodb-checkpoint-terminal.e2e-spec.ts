@@ -185,6 +185,13 @@ describe('terminal notifier checkpoint recovery in standalone adapter', () => {
       );
 
       expect(output).toContain('TEST_INJECT_TERMINAL_NOTIFIER_FAILURE');
+      // Initial failure plus all three bounded replacement attempts.
+      expect(output.match(/TEST_INJECT_NOTIFIER_FAILURE_COUNT \d+/g)).toEqual([
+        'TEST_INJECT_NOTIFIER_FAILURE_COUNT 1',
+        'TEST_INJECT_NOTIFIER_FAILURE_COUNT 2',
+        'TEST_INJECT_NOTIFIER_FAILURE_COUNT 3',
+        'TEST_INJECT_NOTIFIER_FAILURE_COUNT 4',
+      ]);
       expect(termination.kind).toBe('error');
       console.info('terminal settlement', termination);
 
