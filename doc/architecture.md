@@ -76,6 +76,8 @@ The subscription wake-up change stream uses a separate Mongo client only for not
 
 Driver cursor close confirms local completion only: the driver can suppress `killCursors` failures, so neither a resolved close nor process exit proves that the old server destroyed its cursor. Cursor/session expiry remains server-managed. Finite notification timeouts can terminate a subscription when the driver's resume attempt cannot recover. A terminal notifier failure persists for the adapter process lifetime and also rejects new subscriptions when they enter live delivery. Client reconnection to that same process is not sufficient recovery: restart the adapter, then resume from the last application checkpoint. Automatic notifier restart is not implemented. [MongoDB driver connection options](https://www.mongodb.com/docs/drivers/node/current/connect/connection-options/)
 
+The [terminal-notifier checkpoint regression](../test/mongodb/mongodb-checkpoint-terminal.e2e-spec.ts) injects a test-only terminal consumption error into a standalone adapter against an isolated three-member replica set. It checks official-client termination, acknowledged writes after the checkpoint, restart against the same database, and exact resumed IDs, revisions and positions against an independent official read. This injection is not a real network failure or election, and the test does not establish recovery without an adapter restart.
+
 ## 8. Cross-cutting concepts
 
 - Expected revisions implement optimistic concurrency. Client-streaming Append returns wrong expected version in the protocol payload, including revision zero.
@@ -105,7 +107,7 @@ See the [standard MongoDB load results](../benchmark/results/mongodb-standard-lo
 
 - Concurrent writes with the same expected revision must not both advance that stream.
 - A resumed MongoDB `$all` subscriber must see later committed positions in order, even when another adapter wrote them.
-- An acknowledged MongoDB append should survive a primary election. The [failover suite](../test/mongodb/mongodb-failover.e2e-spec.ts) covers controlled primary pauses. Wider readiness checks include checkpoint recovery, interrupted commits, mixed write contention, and subscription lag under sustained load.
+- An acknowledged MongoDB append should survive a primary election. The [failover suite](../test/mongodb/mongodb-failover.e2e-spec.ts) covers controlled primary pauses. The [standalone shutdown test](../test/mongodb/mongodb-process-shutdown.e2e-spec.ts) also checks ordered delivery and stream readback of three successive events after an election, including with the former primary still unreachable. This does not cover writes during the election or recovery after a terminal notifier failure. Wider readiness checks include checkpoint recovery, interrupted commits, mixed write contention, and subscription lag under sustained load.
 
 ## 11. Risks and technical debt
 

@@ -68,6 +68,39 @@ function trackSubscription(
   };
 }
 
+async function assertPostElectionDelivery(
+  client: KurrentDBClient,
+  iterator: AsyncIterator<AllStreamResolvedEvent, void>,
+  seedId: string,
+  assertSubscriptionActive: () => void,
+) {
+  const events = [1, 2, 3].map((revision) =>
+    jsonEvent({ type: 'shutdown-after-election', data: { revision } }),
+  );
+  const delivered: string[] = [];
+
+  for (const [index, event] of events.entries()) {
+    await client.appendToStream('shutdown', event, {
+      streamState: BigInt(index),
+      deadline: 20_000,
+    });
+    const received = await within(
+      iterator.next(),
+      `post-election event ${index + 1}`,
+    );
+
+    expect(received.value?.event?.revision).toBe(BigInt(index + 1));
+    delivered.push(received.value!.event!.id);
+    assertSubscriptionActive();
+  }
+
+  expect(delivered).toEqual(events.map((event) => event.id));
+  expect(await readStreamIds(client)).toEqual([
+    seedId,
+    ...events.map((event) => event.id),
+  ]);
+}
+
 describe('standalone MongoDB adapter shutdown after election', () => {
   jest.setTimeout(180_000);
   const root = join(__dirname, '../..');
@@ -188,17 +221,12 @@ describe('standalone MongoDB adapter shutdown after election', () => {
         }
 
         if (resumed === true || resumed === 'unreachable-resumed') {
-          const next = jsonEvent({ type: 'shutdown-after-election', data: {} });
-
-          await client.appendToStream('shutdown', next, {
-            streamState: 0n,
-            deadline: 20_000,
-          });
-          expect(
-            (await within(iterator.next(), 'the post-election event')).value
-              ?.event?.id,
-          ).toBe(next.id);
-          expect(await readStreamIds(client)).toEqual([seed.id, next.id]);
+          await assertPostElectionDelivery(
+            client,
+            iterator,
+            seed.id,
+            assertSubscriptionActive,
+          );
         }
 
         const started = Date.now();
