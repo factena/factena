@@ -11,6 +11,8 @@ import {
 } from './mongodb-append-expectation';
 import { safeInteger, toBuffer, toNumber } from './mongodb-values';
 
+const RETRY_INDEX = { streamName: 1, generation: 1, revision: 1 } as const;
+
 export async function appendInTransaction(
   session: ClientSession,
   db: Db,
@@ -28,6 +30,9 @@ export async function appendInTransaction(
       { $inc: { value: events.length || 1 } },
       { upsert: true, returnDocument: 'after', session },
     );
+
+  // Validate before every return: replays and mismatches also reserve a fence.
+  const lastPosition = safeInteger(counter!.value);
 
   // The counter changes even for a mismatch, replay, or empty append.
   if (secured) {
@@ -82,6 +87,34 @@ export async function appendInTransaction(
   const mismatch = getAppendMismatch(options, current, expected);
 
   if (mismatch) {
+    if (
+      !streamName.startsWith('$') &&
+      current !== null &&
+      expected !== undefined &&
+      expected >= 0 &&
+      expected < current &&
+      events.length > 0 &&
+      Number.isSafeInteger(expected + events.length) &&
+      expected + events.length <= current &&
+      Number.isSafeInteger(current + 1) &&
+      state?.retryProvenance === 1 &&
+      (state?.visibleFrom ?? 0) === 0 &&
+      !state?.deleted &&
+      (state?.generation ?? 0) === 0
+    ) {
+      const replay = await recognizeNumericAppend(
+        session,
+        db,
+        streamName,
+        expected,
+        events,
+      );
+
+      if (replay) {
+        return replay;
+      }
+    }
+
     return mismatch;
   }
 
@@ -120,7 +153,6 @@ export async function appendInTransaction(
       );
   }
 
-  const lastPosition = safeInteger(counter!.value);
   const revision =
     state?.revision === undefined ? -1 : safeInteger(state.revision);
 
@@ -131,6 +163,9 @@ export async function appendInTransaction(
       revision: safeInteger(revision + i + 1),
       eventId: getEventId(event.id),
       position: lastPosition - events.length + i + 1,
+      ...(state == null || state.retryProvenance === 1
+        ? { retryProvenance: 1 }
+        : {}),
       createdAt: new Date(),
       metadata: event.metadata ?? {},
       customMetadata: Buffer.from(event.customMetadata ?? []),
@@ -151,13 +186,14 @@ export async function appendInTransaction(
 
   const lastRevision = safeInteger(revision + events.length);
 
-  await db
-    .collection('streams')
-    .updateOne(
-      { _id: streamName } as Document,
-      { $set: { revision: lastRevision, deleted: false } },
-      { upsert: true, session },
-    );
+  await db.collection('streams').updateOne(
+    { _id: streamName } as Document,
+    {
+      $set: { revision: lastRevision, deleted: false },
+      $setOnInsert: { retryProvenance: 1 },
+    },
+    { upsert: true, session },
+  );
 
   return {
     success: {
@@ -165,6 +201,77 @@ export async function appendInTransaction(
       position: {
         commitPosition: lastPosition,
         preparePosition: lastPosition,
+      },
+    },
+  };
+}
+
+async function recognizeNumericAppend(
+  session: ClientSession,
+  db: Db,
+  streamName: string,
+  expected: number,
+  events: NonNullable<AppendReq['proposedMessage']>[],
+): Promise<AppendResp | undefined> {
+  // Refuse lifecycle and retention ambiguity, including historical metadata.
+  const metadata = await db
+    .collection('streams')
+    .findOne({ _id: `$$${streamName}` } as Document, { session });
+  const policy = await db
+    .collection('retention')
+    .findOne({ _id: streamName } as Document, { session });
+
+  if (metadata || policy) {
+    return undefined;
+  }
+
+  const collection = db.collection('stream_events');
+  const rows = await collection
+    .find(
+      {
+        streamName,
+        generation: 0,
+        revision: { $gt: expected, $lte: expected + events.length },
+      },
+      {
+        session,
+        projection: {
+          _id: 0,
+          revision: 1,
+          eventId: 1,
+          position: 1,
+          retryProvenance: 1,
+        },
+        hint: RETRY_INDEX,
+      },
+    )
+    .sort({ revision: 1 })
+    .toArray();
+
+  if (
+    rows.length !== events.length ||
+    !rows.every(
+      (row, i) =>
+        Number.isSafeInteger(Number(row.revision)) &&
+        Number(row.revision) === expected + i + 1 &&
+        row.eventId === getEventId(events[i].id) &&
+        row.retryProvenance === 1 &&
+        row.position != null &&
+        Number.isSafeInteger(Number(row.position)) &&
+        Number(row.position) >= 0,
+    )
+  ) {
+    return undefined;
+  }
+
+  const position = Number(rows[rows.length - 1].position);
+
+  return {
+    success: {
+      currentRevision: expected + events.length,
+      position: {
+        commitPosition: position,
+        preparePosition: position,
       },
     },
   };

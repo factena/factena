@@ -16,6 +16,8 @@
     "start:mongodb": "node deploy/run.cjs mongodb",
     "lab": "npm --prefix cli run dev -- lab",
     "test": "node scripts/run-e2e.js",
+    "posttest": "npm run test:mongodb-node",
+    "test:mongodb-node": "node --test -r ts-node/register test/mongodb/mongodb-counter-overflow.node-test.ts test/mongodb/mongodb-retry-physical-scavenge-20261227.test.ts",
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.cjs",
     "unittest": "npm --prefix cli test && jest --runInBand",

@@ -526,13 +526,15 @@ export class MongoEventStoreService
                 secured,
                 context,
               );
-              await db
+              const fence = await db
                 .collection('counters')
-                .updateOne(
+                .findOneAndUpdate(
                   { _id: 'global' } as Document,
-                  { $inc: { value: 0 } },
-                  { upsert: true, session },
+                  { $inc: { lifecycleEpoch: 1 } },
+                  { upsert: true, returnDocument: 'after', session },
                 );
+
+              safeInteger(fence!.lifecycleEpoch);
               const state = await db
                 .collection('streams')
                 .findOne({ _id: streamName } as Document, { session });

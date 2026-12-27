@@ -131,6 +131,7 @@ describe('MongoDB standard write path across replica-set elections', () => {
     { rpc: 'Append', committed: true, count: 1 },
     { rpc: 'BatchAppend', committed: true, count: 2 },
     { rpc: 'Append', committed: false, count: 1 },
+    { rpc: 'BatchAppend', committed: false, count: 2 },
   ])(
     'reconciles an unacknowledged $rpc across election (committed=$committed)',
     async ({ rpc, committed, count }) => {
@@ -239,6 +240,30 @@ describe('MongoDB standard write path across replica-set elections', () => {
         const observed = await readStream();
 
         expect(observed).toEqual(expected);
+
+        if (committed) {
+          const original = await mongo
+            .db('standard_failover')
+            .collection('stream_events')
+            .findOne({ streamName: stream, generation: 0, revision: count });
+
+          expect(original).not.toBeNull();
+          const retry = await within(
+            client.appendToStream(stream, events, {
+              ...options,
+              streamState: 0n,
+            }),
+            'the identical committed retry',
+          );
+
+          expect(retry.nextExpectedRevision).toBe(BigInt(count));
+          expect(retry.position).toEqual({
+            commit: BigInt(original!.position),
+            prepare: BigInt(original!.position),
+          });
+
+          expect(await readStream()).toEqual(expected);
+        }
 
         const nextEvents =
           observed.length === 1 ? events : [eventFor(count + 1)];
