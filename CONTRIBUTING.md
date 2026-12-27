@@ -8,7 +8,7 @@ User-facing adapter information lives in [README.md](README.md).
 
 ### Prerequisites
 
-- Node.js 26 (latest LTS)
+- Node.js `>=26.15.1 <27`
 - npm
 - Helm and kubectl with a [test cluster](deploy/README.md)
 - Docker for image builds and Testcontainers-based system tests

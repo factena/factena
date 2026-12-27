@@ -27,13 +27,15 @@ Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.
 - It is compatible with the official `@kurrent/kurrentdb-client` for the currently supported surface.
 - Retention rules affect stream reads immediately, but hidden records can remain visible in `$all` until scavenging runs.
 - The adapter follows the KurrentDB rule that truncation metadata alone does not scavenge a stream down to absolute emptiness.
+- MongoDB can recognize some stale numeric expected-revision retries by matching event IDs, without comparing content; this is not an exactly-once guarantee. It requires a fresh database and compatible participating writers, among other conditions that the application does not enforce. See [retry compatibility and deployment prerequisites](doc/mongodb-id-retry-compatibility.md), including how to handle unknown outcomes.
+- After a terminal MongoDB subscription change-stream failure, current and future notifier waiters fail until the adapter process is restarted. Resume subscriptions from a safely processed checkpoint.
 
 More scavenging detail is documented in [retention and scavenging](doc/architecture.md#retention-and-scavenging).
 
 ## Limitations
 
 - This is a partial adapter, not a full KurrentDB replacement.
-- PostgreSQL stream positions use a simple global sequence, not full KurrentDB position semantics; MongoDB uses a transactional global counter.
+- PostgreSQL global positions use a sequence, not full KurrentDB position semantics. Sequence allocation alone does not establish commit order; the adapter serializes event inserts through commit with an advisory lock, subject to the writer and deployment prerequisites in [PostgreSQL global-position ordering](doc/postgres-global-order.md). MongoDB uses a transactional global counter.
 - `Append` wrong-expected-version failures are returned as `AppendResp.wrongExpectedVersion` because that is what the Kurrent client expects.
 - Filtering is supported on `$all` reads and `$all` subscriptions, not direct named-stream reads or subscriptions.
 - Backwards subscriptions are not supported.
@@ -76,7 +78,7 @@ The external listener defaults to:
 GRPC_URL=0.0.0.0:2113
 ```
 
-The adapter also starts an internal Nest gRPC server, which defaults to:
+The adapter also starts an internal Nest gRPC server. Unless `INTERNAL_GRPC_URL` is set, its address is `127.0.0.1` with the public port plus 100; with the default public port this is:
 
 ```bash
 INTERNAL_GRPC_URL=127.0.0.1:2213
@@ -113,7 +115,7 @@ TLS requires version 1.2 or newer. The public listener negotiates HTTP/2 for gRP
 
 Use a hostname in the client connection string that matches the certificate. For a private CA, configure it in the official client with `tlsCaFile`, for example `kurrentdb://adapter.example.internal:2113?tls=true&tlsCaFile=./certs/adapter-ca.pem`. Configure HTTP health checks to use HTTPS on the public listener.
 
-TLS encrypts traffic and lets clients verify the server. Client authentication and authorization require external controls. User-management RPCs, including user details and password changes, are unsupported and return gRPC UNIMPLEMENTED; they are not advertised in feature discovery. This does not implement authentication or authorization. Anyone who can reach either listener can use the adapter's operations, including destructive operations. Bind the public listener to loopback or a private interface, restrict access to trusted workloads, and protect the internal listener from untrusted local processes. Use an authenticated gateway where access control is required. Restrict database connectivity, use database authentication and TLS appropriate to the backend, and manage credentials outside the repository. See the [MongoDB backend limitations](doc/architecture.md#11-risks-and-technical-debt).
+TLS encrypts traffic and lets clients verify the server. The public server does not support client authentication or authorization; experimental security components are isolated and are not enabled on it. See the [public security preflight](doc/public-security-preflight.md). User-management RPCs, including user details and password changes, are unsupported and return gRPC UNIMPLEMENTED; they are not advertised in feature discovery. Anyone who can reach either listener can use the adapter's operations, including destructive operations. Bind the public listener to loopback or a private interface, restrict access to trusted workloads, and protect the internal listener from untrusted local processes. Use an authenticated gateway where access control is required. Restrict database connectivity, use database authentication and TLS appropriate to the backend, and manage credentials outside the repository. See the [MongoDB backend limitations](doc/architecture.md#11-risks-and-technical-debt).
 
 Logs may contain sensitive data. Trace logging can include request fields and event metadata. The proxy logs protocol and request metadata, not raw first-chunk previews, and omits unhandled HTTP request targets; other logs can include client-supplied identifiers. Credential-name redaction and metadata allowlisting do not guarantee that secrets are absent. Avoid trace logging with sensitive data, restrict and retain logs appropriately, and do not put secrets in URLs or client-controlled identifiers.
 
@@ -132,11 +134,11 @@ Each run has a dedicated namespace and finite Kubernetes Jobs. The CLI writes
 JSON, JUnit and Markdown reports. Only verified PASS results return exit code
 zero. See the [lab guide](doc/soak-testing.md) for YAML scenarios, optional
 Grafana and Prometheus, chaos, status, cancellation and artifact export.
-`npm start` starts the standalone PostgreSQL adapter.
+`npm start` deploys the standalone PostgreSQL adapter to Kubernetes; it is not a local-only process. See the [Helm guide](deploy/README.md) for cluster, image and stop instructions.
 
 ## Running The Adapter In Development
 
-Start PostgreSQL, MongoDB and KurrentDB with [Helm](deploy/README.md) and run the adapter with hot reload.
+Use Node.js `>=26.15.1 <27`. The development command starts PostgreSQL, MongoDB and KurrentDB with [Helm](deploy/README.md) in Kubernetes and runs the adapter locally with hot reload; it requires the cluster and tools described in that guide.
 
 ```bash
 npm ci
