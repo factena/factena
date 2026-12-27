@@ -126,13 +126,13 @@ const norm = (v: unknown): unknown =>
 
       if (mode === 'soft' || mode === 'soft-recreate') {
         await op('soft-delete', () =>
-          client.deleteStream(s, { streamState: 2n }),
+          client.deleteStream(s, { expectedRevision: 2n }),
         );
       }
 
       if (mode === 'tombstone') {
         await op('tombstone', () =>
-          client.tombstoneStream(s, { streamState: 2n }),
+          client.tombstoneStream(s, { expectedRevision: 2n }),
         );
       }
 

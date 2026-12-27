@@ -47,7 +47,7 @@ async function run(label: string, setup: typeof setupKurrentDbBackend) {
 
       const first =
         mode === 'after-commit' ? await append(event) : { status: 'not-sent' };
-      const before = [];
+      const before: { id: string; revision: string }[] = [];
 
       for await (const item of client.readStream(stream, {
         fromRevision: START,
@@ -61,7 +61,7 @@ async function run(label: string, setup: typeof setupKurrentDbBackend) {
 
       const retry = await append(event);
       const differentId = await append(rival);
-      const after = [];
+      const after: { id: string; revision: string }[] = [];
 
       for await (const item of client.readStream(stream, {
         fromRevision: START,

@@ -35,7 +35,13 @@ async function run(label: string, setup: typeof setupKurrentDbBackend) {
           : originalA;
 
       async function read() {
-        const events = [];
+        const events: {
+          id: string;
+          type: string;
+          data: unknown;
+          revision: string;
+          position: ReturnType<typeof pos>;
+        }[] = [];
 
         for await (const item of client.readStream(stream, {
           fromRevision: START,
