@@ -26,6 +26,8 @@ on:
       - 'test/streams.e2e-spec.ts'
       - 'test/mongodb/mongodb-backend.ts'
       - 'test/mongodb/mongodb-contract.e2e-spec.ts'
+      # The TypeScript checker compiles the full test directory.
+      - 'test/**'
   push:
     branches: [master]
     paths: *mutation_paths
