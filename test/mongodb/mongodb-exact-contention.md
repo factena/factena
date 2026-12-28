@@ -1,0 +1,11 @@
+# Two-adapter exact-revision contention
+
+`mongodb-exact-contention.e2e-spec.ts` uses two independently constructed Nest adapter instances and their distinct Mongo clients against an owned single-member MongoDB 7 replica set. A separate observer verifies abort rollback before the test and performs majority readback. The official SDK starts a filtered `$all` subscription before the seed and keeps it active throughout six rounds. Each round submits distinct event IDs at the same numeric expected revision. MongoDB's test-only `hangBeforeCommitingTxn` holds the selected writer's real commit; the test correlates its session and transaction to `$currentOp`, observes the other adapter's counter command at the server or its server reply, then releases the failpoint. The selected writer alternates, so each adapter wins three times without relying on scheduling. The test requires one ACK and one `WrongExpectedVersionError` per round, compares exact IDs, revisions and both positions across the active subscription, an official SDK stream read through the other adapter, and independent majority database readback, and checks for extra subscription deliveries in a bounded quiet interval.
+
+Run with Node 26.15.1 and Docker:
+
+```sh
+NODE_OPTIONS=--experimental-vm-modules node node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand test/mongodb/mongodb-exact-contention.e2e-spec.ts
+```
+
+Run the negative control separately by adding `CONTENTION_NEGATIVE_CONTROL=omit-middle`; it must fail at the subscription ID-sequence assertion. This removes one observed item from the assertion only; it does not inject production event loss. The server failpoint is test-only and does not simulate a database fault. A peer server reply can be a write-conflict response rather than a blocked operation; both target operations have reached MongoDB before release. This is a bounded healthy-database concurrency check on two adapter instances in one process, not evidence of cross-process isolation, failover, performance, indefinite no-duplicate delivery, or exactly-once semantics in general. SDK stream-read revisions are normalized to bigint for comparison because the installed native read path can return numbers.
