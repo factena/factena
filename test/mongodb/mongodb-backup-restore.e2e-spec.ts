@@ -17,7 +17,11 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AppModule } from '../../src/app.module';
 import { getFreePort } from '../util/get-free-port';
-import { ResourceTracker, supervisorInput } from './mongodb-backup-lifecycle';
+import {
+  cleanupFailedStartup,
+  ResourceTracker,
+  supervisorInput,
+} from './mongodb-backup-lifecycle';
 
 const database = 'backup_restore_disposable';
 const previous = { ...process.env };
@@ -169,8 +173,9 @@ describe('MongoDB full replica-set dump and restore', () => {
 
           return { service, port };
         } catch (error) {
-          await (service ? service.close() : module.close());
-          throw error;
+          return cleanupFailedStartup(error, () =>
+            service ? service.close() : module.close(),
+          );
         }
       },
       ({ service }) => service.close(),
@@ -197,8 +202,7 @@ describe('MongoDB full replica-set dump and restore', () => {
 
           return mongo;
         } catch (error) {
-          await mongo.close();
-          throw error;
+          return cleanupFailedStartup(error, () => mongo.close());
         }
       },
       (mongo) => mongo.close(),
@@ -300,367 +304,377 @@ describe('MongoDB full replica-set dump and restore', () => {
     }
   });
 
-  it('restores all state and indexes and preserves retries and continuation', async () => {
-    const source = await replica();
-    const client = await app(source);
-    const stream = 'backup-stream';
-    const seed = jsonEvent({ type: 'seed', data: { n: 0 } });
-    const retried = jsonEvent({ type: 'retry', data: { n: 1 } });
+  it('restores all state and indexes and preserves retries and continuation', () =>
+    tracker.operation('backup restore test', async () => {
+      const source = await replica();
+      const client = await app(source);
+      const stream = 'backup-stream';
+      const seed = jsonEvent({ type: 'seed', data: { n: 0 } });
+      const retried = jsonEvent({ type: 'retry', data: { n: 1 } });
 
-    await client.appendToStream(stream, seed, { streamState: NO_STREAM });
-    const original = await client.appendToStream(stream, retried, {
-      streamState: 0n,
-    });
+      await client.appendToStream(stream, seed, { streamState: NO_STREAM });
+      const original = await client.appendToStream(stream, retried, {
+        streamState: 0n,
+      });
 
-    await client.setStreamMetadata('retained', { maxCount: 1 });
-    await client.appendToStream(
-      'retained',
-      [
-        jsonEvent({ type: 'old', data: { n: 0 } }),
-        jsonEvent({ type: 'new', data: { n: 1 } }),
-      ],
-      { streamState: NO_STREAM },
-    );
-    const beforeStream = await read(client, stream);
-    const beforeRetained = await read(client, 'retained');
-    const beforeMetadata = await client.getStreamMetadata('retained');
+      await client.setStreamMetadata('retained', { maxCount: 1 });
+      await client.appendToStream(
+        'retained',
+        [
+          jsonEvent({ type: 'old', data: { n: 0 } }),
+          jsonEvent({ type: 'new', data: { n: 1 } }),
+        ],
+        { streamState: NO_STREAM },
+      );
+      const beforeStream = await read(client, stream);
+      const beforeRetained = await read(client, 'retained');
+      const beforeMetadata = await client.getStreamMetadata('retained');
 
-    const initialAll = await read(client);
+      const initialAll = await read(client);
 
-    expect(beforeMetadata.metadata?.maxCount).toBe(1);
-    expect(initialAll).toHaveLength(5);
-    expect(initialAll.every((event) => event.position !== undefined)).toBe(
-      true,
-    );
-    const initialDb = await snapshot(source);
+      expect(beforeMetadata.metadata?.maxCount).toBe(1);
+      expect(initialAll).toHaveLength(5);
+      expect(initialAll.every((event) => event.position !== undefined)).toBe(
+        true,
+      );
+      const initialDb = await snapshot(source);
 
-    expect(beforeStream).toHaveLength(2);
-    expect(beforeRetained).toHaveLength(1);
-    expect(Object.keys(initialDb)).toEqual(
-      expect.arrayContaining([
-        'stream_events',
-        'streams',
-        'counters',
-        'retention',
-      ]),
-    );
-    expect(JSON.stringify(initialDb.streams)).toContain('retryProvenance');
-    expect(JSON.stringify(initialDb.stream_events)).toContain(
-      'retryProvenance',
-    );
-    tracker.assertOpen();
-    directory = mkdtempSync(join(tmpdir(), 'mongo-backup-'));
-
-    // Separate disposable database supplies work after the adapter collections.
-    const filler = await connect(source);
-
-    for (let i = 0; i < 80; i++) {
+      expect(beforeStream).toHaveLength(2);
+      expect(beforeRetained).toHaveLength(1);
+      expect(Object.keys(initialDb)).toEqual(
+        expect.arrayContaining([
+          'stream_events',
+          'streams',
+          'counters',
+          'retention',
+        ]),
+      );
+      expect(JSON.stringify(initialDb.streams)).toContain('retryProvenance');
+      expect(JSON.stringify(initialDb.stream_events)).toContain(
+        'retryProvenance',
+      );
       tracker.assertOpen();
-      await filler
-        .db('dump_fixture')
-        .collection(`f${i}`)
-        .insertOne({
-          padding: 'x'.repeat(256 * 1024),
-        });
-    }
+      directory = mkdtempSync(join(tmpdir(), 'mongo-backup-'));
 
-    tracker.assertOpen();
-    const dump = spawn('docker', [
-      'exec',
-      '-i',
-      source.getId(),
-      'perl',
-      '-e',
-      supervisor,
-    ]);
-    const input = supervisorInput(dump.stdin);
-    let log = '';
-    let dumpExited = false;
-    const dumpExit = new Promise<number | null>((resolve, reject) => {
-      dump.once('error', reject);
+      // Separate disposable database supplies work after the adapter collections.
+      const filler = await connect(source);
 
-      dump.once('exit', (code) => {
-        dumpExited = true;
-        resolve(code);
-      });
-    });
-    // Register the already spawned child synchronously before any await.
-    const dumpOwned = tracker.start(
-      'dump supervisor',
-      () => dump,
-      async (child) => {
-        if (!dumpExited) {
-          child.stdin.end();
-        }
-
-        try {
-          await bounded(dumpExit, 'supervisor cleanup');
-        } finally {
-          if (!dumpExited) {
-            child.kill('SIGKILL');
-          }
-        }
-      },
-    );
-
-    await dumpOwned;
-    tracker.assertOpen();
-    const collectionDone = new Promise<void>((resolve) => {
-      dump.stderr.on('data', (data: Buffer) => {
-        log += data.toString();
-
-        if (
-          ['counters', 'streams', 'stream_events', 'retention'].every((name) =>
-            log.includes(`done dumping \`backup_restore_disposable.${name}\``),
-          )
-        ) {
-          resolve();
-        }
-      });
-    });
-
-    let replies = '';
-
-    dump.stdout.on('data', (data: Buffer) => {
-      replies += data.toString();
-    });
-
-    const signal = async (command: string, expected: string) => {
-      if (dumpExited || !dump.stdin.writable) {
-        throw new Error('dump supervisor exited');
+      for (let i = 0; i < 80; i++) {
+        tracker.assertOpen();
+        await filler
+          .db('dump_fixture')
+          .collection(`f${i}`)
+          .insertOne({
+            padding: 'x'.repeat(256 * 1024),
+          });
       }
 
-      await input.write(`${command}\n`, 14000);
-      await bounded(
-        new Promise<void>((resolve, reject) => {
-          const interval = setInterval(() => {
-            const stdinError = input.error();
+      tracker.assertOpen();
+      const dump = spawn('docker', [
+        'exec',
+        '-i',
+        source.getId(),
+        'perl',
+        '-e',
+        supervisor,
+      ]);
+      const input = supervisorInput(dump.stdin);
+      let log = '';
+      let dumpExited = false;
+      const dumpExit = new Promise<number | null>((resolve, reject) => {
+        dump.once('error', reject);
 
-            if (stdinError) {
-              clearInterval(interval);
-              reject(stdinError);
-            } else if (replies.includes(`${expected}\n`)) {
-              clearInterval(interval);
-              resolve();
-            } else if (dumpExited) {
-              clearInterval(interval);
-              reject(new Error(`supervisor exited: ${log}`));
+        dump.once('exit', (code) => {
+          dumpExited = true;
+          resolve(code);
+        });
+      });
+      // Register the already spawned child synchronously before any await.
+      const dumpOwned = tracker.start(
+        'dump supervisor',
+        () => dump,
+        async (child) => {
+          if (!dumpExited) {
+            child.stdin.end();
+          }
+
+          try {
+            await bounded(dumpExit, 'supervisor cleanup');
+          } finally {
+            if (!dumpExited) {
+              child.kill('SIGKILL');
             }
-          }, 10);
-
-          dumpExit
-            .finally(() => clearInterval(interval))
-            .catch(() => undefined);
-          setTimeout(() => {
-            clearInterval(interval);
-            reject(new Error(`supervisor ${command} timed out`));
-          }, 14000).unref();
-        }),
-        `supervisor ${command}`,
+          }
+        },
       );
-    };
 
-    const order: string[] = [];
-    const mark = (label: string) =>
-      order.push(`${label}@${process.hrtime.bigint()}`);
-    let beforeAll!: Awaited<ReturnType<typeof read>>;
-    let beforeDb!: Awaited<ReturnType<typeof snapshot>>;
-    const during = jsonEvent({ type: 'during-dump', data: { n: 2 } });
+      await dumpOwned;
+      tracker.assertOpen();
+      const collectionDone = new Promise<void>((resolve) => {
+        dump.stderr.on('data', (data: Buffer) => {
+          log += data.toString();
 
-    let stopped = false;
-    let failure: unknown;
+          if (
+            ['counters', 'streams', 'stream_events', 'retention'].every(
+              (name) =>
+                log.includes(
+                  `done dumping \`backup_restore_disposable.${name}\``,
+                ),
+            )
+          ) {
+            resolve();
+          }
+        });
+      });
 
-    try {
-      await bounded(
-        Promise.race([
-          collectionDone,
-          dumpExit.then(() => {
-            throw new Error(`dump exited before gate: ${log}`);
+      let replies = '';
+
+      dump.stdout.on('data', (data: Buffer) => {
+        replies += data.toString();
+      });
+
+      const signal = async (command: string, expected: string) => {
+        if (dumpExited || !dump.stdin.writable) {
+          throw new Error('dump supervisor exited');
+        }
+
+        await input.write(`${command}\n`, 14000);
+        await bounded(
+          new Promise<void>((resolve, reject) => {
+            const interval = setInterval(() => {
+              const stdinError = input.error();
+
+              if (stdinError) {
+                clearInterval(interval);
+                reject(stdinError);
+              } else if (replies.includes(`${expected}\n`)) {
+                clearInterval(interval);
+                resolve();
+              } else if (dumpExited) {
+                clearInterval(interval);
+                reject(new Error(`supervisor exited: ${log}`));
+              }
+            }, 10);
+
+            dumpExit
+              .finally(() => clearInterval(interval))
+              .catch(() => undefined);
+            setTimeout(() => {
+              clearInterval(interval);
+              reject(new Error(`supervisor ${command} timed out`));
+            }, 14000).unref();
           }),
-        ]),
-        'dump collection gate',
-      );
-      mark('collections-finished');
-      await signal('stop', 'STOPPED');
-      stopped = true;
-      mark('dump-stopped');
-      expect(dumpExited).toBe(false);
-      await bounded(
-        client.appendToStream(stream, during, { streamState: 1n }),
-        'during-dump append',
-      );
-      mark('sdk-ack');
-      await signal('check', 'CHECKED');
-      expect(dumpExited).toBe(false);
-      beforeAll = await read(client);
-      expect(beforeAll).toHaveLength(6);
-      expect(beforeAll.find((e) => e.id === during.id)?.revision).toBe(2n);
-      beforeDb = await snapshot(source);
-      expect(beforeDb.counters).not.toEqual(initialDb.counters);
-      expect(beforeAll.find((e) => e.id === during.id)?.position).toBeDefined();
-      mark('checkpoint-read');
-    } catch (e) {
-      failure = e;
-    }
+          `supervisor ${command}`,
+        );
+      };
 
-    const cleanupErrors: unknown[] = [];
+      const order: string[] = [];
+      const mark = (label: string) =>
+        order.push(`${label}@${process.hrtime.bigint()}`);
+      let beforeAll!: Awaited<ReturnType<typeof read>>;
+      let beforeDb!: Awaited<ReturnType<typeof snapshot>>;
+      const during = jsonEvent({ type: 'during-dump', data: { n: 2 } });
 
-    if (stopped) {
+      let stopped = false;
+      let failure: unknown;
+
       try {
-        await signal('resume', 'RESUMED');
+        await bounded(
+          Promise.race([
+            collectionDone,
+            dumpExit.then(() => {
+              throw new Error(`dump exited before gate: ${log}`);
+            }),
+          ]),
+          'dump collection gate',
+        );
+        mark('collections-finished');
+        await signal('stop', 'STOPPED');
+        stopped = true;
+        mark('dump-stopped');
+        expect(dumpExited).toBe(false);
+        await bounded(
+          tracker.operation('during-dump append', () =>
+            client.appendToStream(stream, during, { streamState: 1n }),
+          ),
+          'during-dump append',
+        );
+        mark('sdk-ack');
+        await signal('check', 'CHECKED');
+        expect(dumpExited).toBe(false);
+        beforeAll = await read(client);
+        expect(beforeAll).toHaveLength(6);
+        expect(beforeAll.find((e) => e.id === during.id)?.revision).toBe(2n);
+        beforeDb = await snapshot(source);
+        expect(beforeDb.counters).not.toEqual(initialDb.counters);
+        expect(
+          beforeAll.find((e) => e.id === during.id)?.position,
+        ).toBeDefined();
+        mark('checkpoint-read');
+      } catch (e) {
+        failure = e;
+      }
+
+      const cleanupErrors: unknown[] = [];
+
+      if (stopped) {
+        try {
+          await signal('resume', 'RESUMED');
+        } catch (e) {
+          cleanupErrors.push(e);
+        }
+      }
+
+      if (!dumpExited) {
+        dump.stdin.end(failure || cleanupErrors.length ? '' : 'wait\n');
+      }
+
+      let exitCode: number | null = null;
+
+      try {
+        exitCode = await bounded(dumpExit, 'mongodump exit');
       } catch (e) {
         cleanupErrors.push(e);
+        dump.kill('SIGKILL'); // This ChildProcess is the Docker CLI we spawned.
+
+        try {
+          await bounded(dumpExit, 'docker child reap');
+        } catch (reap) {
+          cleanupErrors.push(reap);
+        }
       }
-    }
 
-    if (!dumpExited) {
-      dump.stdin.end(failure || cleanupErrors.length ? '' : 'wait\n');
-    }
-
-    let exitCode: number | null = null;
-
-    try {
-      exitCode = await bounded(dumpExit, 'mongodump exit');
-    } catch (e) {
-      cleanupErrors.push(e);
-      dump.kill('SIGKILL'); // This ChildProcess is the Docker CLI we spawned.
-
-      try {
-        await bounded(dumpExit, 'docker child reap');
-      } catch (reap) {
-        cleanupErrors.push(reap);
+      if (input.error() && input.error() !== failure) {
+        cleanupErrors.push(input.error());
       }
-    }
 
-    if (input.error() && input.error() !== failure) {
-      cleanupErrors.push(input.error());
-    }
+      if (failure && exitCode !== 0) {
+        cleanupErrors.push(new Error(`supervisor exit ${exitCode}: ${log}`));
+      }
 
-    if (failure && exitCode !== 0) {
-      cleanupErrors.push(new Error(`supervisor exit ${exitCode}: ${log}`));
-    }
+      if (failure || cleanupErrors.length) {
+        throw new AggregateError(
+          [...(failure ? [failure] : []), ...cleanupErrors],
+          'dump gate or cleanup failed',
+        );
+      }
 
-    if (failure || cleanupErrors.length) {
-      throw new AggregateError(
-        [...(failure ? [failure] : []), ...cleanupErrors],
-        'dump gate or cleanup failed',
+      mark('dump-exited');
+      console.info(`backup barrier (monotonic ns): ${order.join(' -> ')}`);
+
+      if (exitCode !== 0) {
+        throw new Error(`mongodump exit ${exitCode}: ${log}`);
+      }
+
+      tracker.assertOpen();
+      execFileSync(
+        'docker',
+        [
+          'cp',
+          `${source.getId()}:/tmp/full.archive`,
+          join(directory, 'full.archive'),
+        ],
+        { timeout: 20000 },
       );
-    }
+      const noReplay = await replica();
 
-    mark('dump-exited');
-    console.info(`backup barrier (monotonic ns): ${order.join(' -> ')}`);
+      expect(await snapshot(noReplay)).toEqual({});
+      tracker.assertOpen();
+      execFileSync(
+        'docker',
+        [
+          'cp',
+          join(directory, 'full.archive'),
+          `${noReplay.getId()}:/tmp/full.archive`,
+        ],
+        { timeout: 20000 },
+      );
+      const baselineRestore = await noReplay.exec([
+        'timeout',
+        '45s',
+        'mongorestore',
+        '--uri=mongodb://localhost:27017/?directConnection=true',
+        '--archive=/tmp/full.archive',
+      ]);
 
-    if (exitCode !== 0) {
-      throw new Error(`mongodump exit ${exitCode}: ${log}`);
-    }
+      if (baselineRestore.exitCode) {
+        throw new Error(baselineRestore.output);
+      }
 
-    tracker.assertOpen();
-    execFileSync(
-      'docker',
-      [
-        'cp',
-        `${source.getId()}:/tmp/full.archive`,
-        join(directory, 'full.archive'),
-      ],
-      { timeout: 20000 },
-    );
-    const noReplay = await replica();
+      const baselineDb = await snapshot(noReplay);
 
-    expect(await snapshot(noReplay)).toEqual({});
-    tracker.assertOpen();
-    execFileSync(
-      'docker',
-      [
-        'cp',
-        join(directory, 'full.archive'),
-        `${noReplay.getId()}:/tmp/full.archive`,
-      ],
-      { timeout: 20000 },
-    );
-    const baselineRestore = await noReplay.exec([
-      'timeout',
-      '45s',
-      'mongorestore',
-      '--uri=mongodb://localhost:27017/?directConnection=true',
-      '--archive=/tmp/full.archive',
-    ]);
+      expect(baselineDb).toEqual(initialDb);
+      expect(JSON.stringify(baselineDb.stream_events)).not.toContain(during.id);
+      expect(baselineDb).not.toEqual(beforeDb);
+      const target = await replica();
 
-    if (baselineRestore.exitCode) {
-      throw new Error(baselineRestore.output);
-    }
+      expect(await snapshot(target)).toEqual({});
 
-    const baselineDb = await snapshot(noReplay);
+      tracker.assertOpen();
+      execFileSync(
+        'docker',
+        [
+          'cp',
+          join(directory, 'full.archive'),
+          `${target.getId()}:/tmp/full.archive`,
+        ],
+        { timeout: 20000 },
+      );
+      const restore = await target.exec([
+        'timeout',
+        '45s',
+        'mongorestore',
+        '--uri=mongodb://localhost:27017/?directConnection=true',
+        '--oplogReplay',
+        '--archive=/tmp/full.archive',
+      ]);
 
-    expect(baselineDb).toEqual(initialDb);
-    expect(JSON.stringify(baselineDb.stream_events)).not.toContain(during.id);
-    expect(baselineDb).not.toEqual(beforeDb);
-    const target = await replica();
+      if (restore.exitCode) {
+        throw new Error(restore.output);
+      }
 
-    expect(await snapshot(target)).toEqual({});
+      if (negativeControl) {
+        const corrupt = await connect(target);
+        const changed = await corrupt
+          .db(database)
+          .collection('stream_events')
+          .deleteOne({});
 
-    tracker.assertOpen();
-    execFileSync(
-      'docker',
-      [
-        'cp',
-        join(directory, 'full.archive'),
-        `${target.getId()}:/tmp/full.archive`,
-      ],
-      { timeout: 20000 },
-    );
-    const restore = await target.exec([
-      'timeout',
-      '45s',
-      'mongorestore',
-      '--uri=mongodb://localhost:27017/?directConnection=true',
-      '--oplogReplay',
-      '--archive=/tmp/full.archive',
-    ]);
+        expect(changed.deletedCount).toBe(1);
+      }
 
-    if (restore.exitCode) {
-      throw new Error(restore.output);
-    }
+      expect(await snapshot(target)).toEqual(beforeDb);
+      const restored = await app(target);
 
-    if (negativeControl) {
-      const corrupt = await connect(target);
-      const changed = await corrupt
-        .db(database)
-        .collection('stream_events')
-        .deleteOne({});
+      expect(await read(restored)).toEqual(beforeAll);
+      const duringStream = beforeAll.filter((event) => event.stream === stream);
 
-      expect(changed.deletedCount).toBe(1);
-    }
+      expect(await read(restored, stream)).toEqual(duringStream);
+      expect(await read(restored, 'retained')).toEqual(beforeRetained);
+      expect(await restored.getStreamMetadata('retained')).toEqual(
+        beforeMetadata,
+      );
+      const retry = await restored.appendToStream(stream, retried, {
+        streamState: 0n,
+      });
 
-    expect(await snapshot(target)).toEqual(beforeDb);
-    const restored = await app(target);
+      expect(retry).toEqual(original);
+      expect(await read(restored, stream)).toEqual(duringStream);
+      const next = jsonEvent({ type: 'next', data: { n: 3 } });
 
-    expect(await read(restored)).toEqual(beforeAll);
-    const duringStream = beforeAll.filter((event) => event.stream === stream);
+      await restored.appendToStream(stream, next, { streamState: 2n });
+      const after = await read(restored, stream);
 
-    expect(await read(restored, stream)).toEqual(duringStream);
-    expect(await read(restored, 'retained')).toEqual(beforeRetained);
-    expect(await restored.getStreamMetadata('retained')).toEqual(
-      beforeMetadata,
-    );
-    const retry = await restored.appendToStream(stream, retried, {
-      streamState: 0n,
-    });
-
-    expect(retry).toEqual(original);
-    expect(await read(restored, stream)).toEqual(duringStream);
-    const next = jsonEvent({ type: 'next', data: { n: 3 } });
-
-    await restored.appendToStream(stream, next, { streamState: 2n });
-    const after = await read(restored, stream);
-
-    expect(after.map((e) => e.id)).toEqual([
-      seed.id,
-      retried.id,
-      during.id,
-      next.id,
-    ]);
-    expect(after[3].revision).toBe(3n);
-    expect(after[3].position!.commit > after[2].position!.commit).toBe(true);
-    expect(after[3].position!.prepare > after[2].position!.prepare).toBe(true);
-  });
+      expect(after.map((e) => e.id)).toEqual([
+        seed.id,
+        retried.id,
+        during.id,
+        next.id,
+      ]);
+      expect(after[3].revision).toBe(3n);
+      expect(after[3].position!.commit > after[2].position!.commit).toBe(true);
+      expect(after[3].position!.prepare > after[2].position!.prepare).toBe(
+        true,
+      );
+    }));
 });

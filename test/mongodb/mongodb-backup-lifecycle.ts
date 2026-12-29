@@ -48,6 +48,25 @@ export function supervisorInput(stream: Writable) {
   };
 }
 
+// Startup failures are safe to release only after their partial resource closes.
+export async function cleanupFailedStartup(
+  error: unknown,
+  close: () => unknown,
+): Promise<never> {
+  try {
+    await close();
+  } catch (cleanupError) {
+    throw Object.assign(
+      new AggregateError([error, cleanupError], 'startup cleanup unconfirmed'),
+      {
+        cleanupUnconfirmed: true,
+      },
+    );
+  }
+
+  throw error;
+}
+
 // A start is owned before it runs; timeout only bounds the wait, not ownership.
 export class ResourceTracker {
   closing = false;
@@ -58,6 +77,8 @@ export class ResourceTracker {
   }> = [];
 
   private errors: unknown[] = [];
+  private closingWork?: Promise<void>;
+  private operations = new Map<Promise<void>, string>();
 
   assertOpen() {
     if (this.closing) {
@@ -87,14 +108,31 @@ export class ResourceTracker {
       };
     });
 
-    const done = started
-      .then(async (resource) => {
+    const done = started.then(
+      async (resource) => {
         await closeRequested;
-        await dispose(resource);
-      })
-      .catch((error: unknown) => {
+
+        try {
+          await dispose(resource);
+        } catch (error) {
+          this.errors.push(error);
+          throw error;
+        }
+      },
+      (error: unknown) => {
         this.errors.push(error);
-      });
+
+        if (
+          error instanceof AggregateError &&
+          'cleanupUnconfirmed' in error &&
+          error.cleanupUnconfirmed === true
+        ) {
+          throw error;
+        }
+      },
+    );
+
+    void done.catch(() => undefined);
 
     this.entries.push({ label, done, close: release });
     begin();
@@ -106,44 +144,92 @@ export class ResourceTracker {
     });
   }
 
+  operation<T>(label: string, run: () => Promise<T>): Promise<T> {
+    this.assertOpen();
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    this.operations.set(done, label);
+    let result: Promise<T>;
+
+    try {
+      result = Promise.resolve(run());
+    } catch (error) {
+      result = Promise.reject(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+
+    return result.finally(() => {
+      this.operations.delete(done);
+      finish();
+    });
+  }
+
   failures() {
     return [...this.errors];
   }
 
   async drained() {
-    await Promise.all(this.entries.map((entry) => entry.done));
+    await this.closingWork;
   }
 
   async close(timeout: number) {
     this.closing = true;
 
-    for (const entry of [...this.entries].reverse()) {
-      entry.close();
+    if (!this.closingWork) {
+      let previous: Promise<void> = Promise.all(this.operations.keys()).then(
+        () => undefined,
+      );
+
+      for (const entry of [...this.entries].reverse()) {
+        previous = previous.then(async () => {
+          entry.close();
+          await entry.done;
+        });
+      }
+
+      this.closingWork = previous;
+      void previous.catch(() => undefined);
     }
 
     const pending = new Set(this.entries);
-    const waits = this.entries.map((entry) =>
-      entry.done.then(() => {
-        pending.delete(entry);
-      }),
-    );
+
+    for (const entry of this.entries) {
+      void entry.done.then(
+        () => pending.delete(entry),
+        () => undefined,
+      );
+    }
+
     let timer: NodeJS.Timeout | undefined;
 
     try {
       await Promise.race([
-        Promise.all(waits),
+        this.closingWork,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () =>
               reject(
                 new Error(
-                  `cleanup unconfirmed after ${timeout}ms: ${[...pending].map((entry) => entry.label).join(', ')}`,
+                  `cleanup unconfirmed after ${timeout}ms: ${[...this.operations.values(), ...[...pending].map((entry) => entry.label)].join(', ')}`,
                 ),
               ),
             timeout,
           );
         }),
       ]);
+    } catch (error) {
+      if (this.errors.length) {
+        throw new AggregateError(
+          [error],
+          `cleanup failed; unconfirmed: ${[...pending].map((entry) => entry.label).join(', ')}`,
+        );
+      }
+
+      throw error;
     } finally {
       if (timer) {
         clearTimeout(timer);
