@@ -12,7 +12,7 @@ const base = {
   EXPERIMENTAL_USER_MANAGEMENT: 'true', EVENT_STORE_BACKEND: 'postgres',
 };
 
-test('test server fails closed before binding for incomplete backend security bundles', () => {
+void test('test server fails closed before binding for incomplete backend security bundles', () => {
   for (const changes of [
     { EXPERIMENTAL_USER_MANAGEMENT: 'false' },
     { EVENT_STORE_BACKEND: 'mongodb', NODE_ENV: 'test', MONGODB_TEST_WRITE_AUTH: 'false', MONGODB_TEST_WRITE_FENCE: 'true' },

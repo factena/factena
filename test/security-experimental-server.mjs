@@ -109,7 +109,11 @@ async function main() {
 
   try {
     proxy = await startProbeProxy(process.env.GRPC_URL, internalUrl, app.get(AdapterStatsService), {
+      // TLS paths are supplied by the isolated test harness.
+      // oxlint-disable-next-line security/detect-non-literal-fs-filename
       key: readFileSync(process.env.GRPC_TLS_KEY_FILE),
+      // TLS paths are supplied by the isolated test harness.
+      // oxlint-disable-next-line security/detect-non-literal-fs-filename
       cert: readFileSync(process.env.GRPC_TLS_CERT_FILE),
       ALPNProtocols: ['h2', 'http/1.1'],
     }, 'experimental-fail-closed');

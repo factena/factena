@@ -97,7 +97,7 @@ function call(client, credential) {
   );
 }
 
-test(
+void test(
   'Mongo authentication over gRPC persists across server processes',
   { timeout: 120000 },
   async () => {

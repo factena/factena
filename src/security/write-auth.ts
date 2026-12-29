@@ -5,6 +5,48 @@ import { evaluateAcl } from './acl';
 import { PostgresPrincipalService } from './principal.service';
 import { GrpcStatusError } from '../event-store/event-store.errors';
 
+function parseAuthorizationRows(
+  rows: Array<{
+    data: Buffer | null;
+    oversized: boolean | null;
+    deleted_at: Date | null;
+    current_generation: string | null;
+    tombstoned: boolean;
+    has_history: boolean;
+  }>,
+) {
+  let streamMetadata: unknown = {};
+  let settings: Record<string, unknown> = {};
+
+  for (const [index, row] of rows.entries()) {
+    if (row.oversized || row.deleted_at !== null || row.tombstoned) {
+      throw new Error('Unavailable authorization state');
+    }
+
+    if (row.data === null) {
+      if (row.current_generation !== null || row.has_history) {
+        throw new Error('Unavailable authorization state');
+      }
+
+      continue;
+    }
+
+    const value: unknown = JSON.parse(Buffer.from(row.data).toString('utf8'));
+
+    if (index === 1) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error('Invalid settings');
+      }
+
+      settings = value as Record<string, unknown>;
+    } else {
+      streamMetadata = value;
+    }
+  }
+
+  return { streamMetadata, settings };
+}
+
 /** Called only after locking the settings and canonical parent stream. */
 export async function authorizeWrite(
   client: PoolClient,
@@ -59,34 +101,7 @@ export async function authorizeWrite(
       throw new Error('Incomplete authorization state');
     }
 
-    let streamMetadata: unknown = {};
-    let settings: Record<string, unknown> = {};
-
-    for (const [index, row] of result.rows.entries()) {
-      if (row.oversized || row.deleted_at !== null || row.tombstoned) {
-        throw new Error('Unavailable authorization state');
-      }
-
-      if (row.data === null) {
-        if (row.current_generation !== null || row.has_history) {
-          throw new Error('Unavailable authorization state');
-        }
-
-        continue;
-      }
-
-      const value: unknown = JSON.parse(Buffer.from(row.data).toString('utf8'));
-
-      if (index === 1) {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-          throw new Error('Invalid settings');
-        }
-
-        settings = value as Record<string, unknown>;
-      } else {
-        streamMetadata = value;
-      }
-    }
+    const { streamMetadata, settings } = parseAuthorizationRows(result.rows);
 
     if (
       !evaluateAcl({

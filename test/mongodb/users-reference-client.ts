@@ -58,6 +58,8 @@ export function referenceClient(): UsersClient {
     }
   ).client.users;
 
+  // The operator supplies the CA path in the local reference URL.
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename
   return new Users(url.host, grpc.credentials.createSsl(fs.readFileSync(ca)), {
     'grpc.ssl_target_name_override': 'localhost',
   });

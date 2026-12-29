@@ -188,6 +188,349 @@ async function seedMongo() {
   }
 }
 
+async function seedAdditionalEvents(sdk: KurrentDBClient, reference: boolean) {
+  // A second metadata write must not erase the first stored event. Stream
+  // visibility is compared below independently of authorization counts.
+  if (reference) {
+    await sdk.setStreamMetadata(
+      'secured-read',
+      {
+        acl: { readRoles: ['readers'], metaReadRoles: ['readers'] },
+        maxCount: 17,
+      },
+      opts(admin),
+    );
+  } else {
+    const client = new MongoClient(process.env.MONGODB_URI ?? '');
+
+    try {
+      await client.connect();
+      const db = client.db(process.env.MONGODB_DATABASE);
+
+      await db
+        .collection('streams')
+        .updateOne({ _id: '$$secured-read' } as never, {
+          $set: { revision: 1 },
+        });
+      await db.collection('stream_events').insertOne({
+        streamName: '$$secured-read',
+        generation: 0,
+        revision: 1,
+        position: 2,
+        createdAt: new Date(),
+        customMetadata: Buffer.alloc(0),
+        eventId: '00000000-0000-4000-8000-000000000003',
+        metadata: { type: '$metadata', 'content-type': 'application/json' },
+        data: Buffer.from(
+          '{"$maxCount":17,"$acl":{"$r":["readers"],"$mr":["readers"]}}',
+        ),
+      });
+    } finally {
+      await client.close();
+    }
+  }
+
+  // A normal stream with two events guards against applying metastream
+  // visibility to ordinary streams.
+  if (reference) {
+    await sdk.appendToStream(
+      'secured-read',
+      jsonEvent({ type: 'read-second', data: { second: true } }),
+      opts(admin),
+    );
+  } else {
+    const client = new MongoClient(process.env.MONGODB_URI ?? '');
+
+    try {
+      await client.connect();
+      const db = client.db(process.env.MONGODB_DATABASE);
+
+      await db
+        .collection('streams')
+        .updateOne({ _id: 'secured-read' } as never, {
+          $set: { revision: 1 },
+        });
+      await db.collection('stream_events').insertOne({
+        streamName: 'secured-read',
+        generation: 0,
+        revision: 1,
+        position: 3,
+        createdAt: new Date(),
+        customMetadata: Buffer.alloc(0),
+        eventId: '00000000-0000-4000-8000-000000000004',
+        metadata: {
+          type: 'read-second',
+          'content-type': 'application/json',
+        },
+        data: Buffer.from('{"second":true}'),
+      });
+    } finally {
+      await client.close();
+    }
+  }
+}
+
+async function collectVisibility(
+  sdk: KurrentDBClient,
+  streams: StreamsClient,
+  reference: boolean,
+) {
+  const visibility: Record<string, string[]> = {};
+
+  for (const direction of ['forwards', 'backwards'] as const) {
+    const key = `ordinary:${direction}`;
+
+    visibility[key] = [];
+
+    for await (const event of sdk.readStream('secured-read', {
+      ...opts(admin),
+      direction,
+      fromRevision: direction === 'backwards' ? END : START,
+      maxCount: 20,
+    })) {
+      if (event.event) {
+        visibility[key].push(String(event.event.revision));
+      }
+    }
+  }
+
+  for (const direction of ['forwards', 'backwards'] as const) {
+    for (const boundary of [START, END, 0n, 1n, 2n] as const) {
+      const key = `${direction}:${String(boundary)}`;
+
+      visibility[key] = [];
+
+      try {
+        for await (const event of sdk.readStream('$$secured-read', {
+          ...opts(admin),
+          direction,
+          fromRevision: boundary,
+          maxCount: 20,
+        })) {
+          if (event.event) {
+            visibility[key].push(String(event.event.revision));
+          }
+        }
+      } catch (e) {
+        visibility[key].push(
+          `error:${(e as { type?: string }).type ?? 'unknown'}`,
+        );
+      }
+    }
+  }
+
+  for (const direction of ['forwards', 'backwards'] as const) {
+    for (const boundary of ['start', 'end', '0', '1', '2'] as const) {
+      for (const target of direction === 'forwards' && boundary === 'end'
+        ? ['$$secured-read', 'secured-read']
+        : ['$$secured-read']) {
+        const key =
+          target === 'secured-read'
+            ? 'ordinary:grpc:forwards:end'
+            : `grpc:${direction}:${boundary}`;
+
+        visibility[key] = await new Promise<string[]>((resolve) => {
+          const revisions: string[] = [];
+          const call = streams.read(
+            {
+              options: {
+                stream: {
+                  stream_identifier: {
+                    stream_name: Buffer.from(target),
+                  },
+                  ...(boundary === 'start'
+                    ? { start: {} }
+                    : boundary === 'end'
+                      ? { end: {} }
+                      : { revision: boundary }),
+                },
+                read_direction: direction === 'backwards' ? 1 : 0,
+                count: 20,
+                no_filter: {},
+                uuid_option: { string: {} },
+              },
+            },
+            auth(admin),
+            { deadline: Date.now() + 7000 },
+          );
+
+          call.on('data', (row: RawEvent) => {
+            if (row.event?.event) {
+              const revision = row.event.event.stream_revision ?? 0;
+
+              revisions.push(revision.toString());
+            }
+          });
+          call.on('error', () => {});
+          call.on('status', (status) => {
+            if (status.code !== grpc.status.OK) {
+              revisions.push(`error:${status.code}`);
+            }
+
+            resolve(revisions);
+          });
+        });
+      }
+    }
+  }
+
+  console.log(
+    JSON.stringify({
+      visibilitySide: reference ? 'reference' : 'adapter',
+      visibility,
+    }),
+  );
+
+  return visibility;
+}
+
+async function collectRows(sdk: KurrentDBClient, streams: StreamsClient) {
+  const rows: Row[] = [];
+
+  function matchesFixture(
+    target: string,
+    stream: string | undefined,
+    data: unknown,
+  ) {
+    try {
+      const value: unknown =
+        Buffer.isBuffer(data) || typeof data === 'string'
+          ? JSON.parse(data.toString())
+          : data;
+
+      if (typeof value !== 'object' || value === null) {
+        return false;
+      }
+
+      const object = value as {
+        $acl?: { $r?: string[]; $mr?: string[] };
+        secret?: string;
+      };
+
+      if (target === '$$secured-read') {
+        return (
+          stream === target &&
+          object.$acl?.$r?.includes('readers') &&
+          object.$acl?.$mr?.includes('readers')
+        );
+      }
+
+      return stream === 'secured-read' && object.secret === 'fixture';
+    } catch {
+      return false;
+    }
+  }
+
+  async function sdkRead(target: string, cred: Credential | undefined) {
+    let events = 0,
+      fixture = 0,
+      type = 'ok',
+      code: number | undefined;
+
+    try {
+      const iter =
+        target === '$all'
+          ? sdk.readAll({
+              ...opts(cred),
+              fromPosition: START,
+              maxCount: 1000,
+            })
+          : sdk.readStream(target, {
+              ...opts(cred),
+              fromRevision: START,
+              maxCount: 1,
+            });
+
+      for await (const x of iter) {
+        if (x.event) {
+          events++;
+
+          if (matchesFixture(target, x.event.streamId, x.event.data)) {
+            fixture++;
+          }
+        }
+      }
+    } catch (e: unknown) {
+      const error = e as {
+        type?: string;
+        cause?: { code?: number };
+        code?: number;
+      };
+
+      type = error.type || 'error';
+      code = error.cause?.code ?? error.code;
+    }
+
+    return { type, events, fixture, ...(code === undefined ? {} : { code }) };
+  }
+
+  function rawRead(target: string, cred: Credential | undefined) {
+    return new Promise<Result>((resolve) => {
+      const targetOpts =
+        target === '$all'
+          ? { all: { start: {} } }
+          : {
+              stream: {
+                stream_identifier: { stream_name: Buffer.from(target) },
+                start: {},
+              },
+            };
+      const call = streams.read(
+        {
+          options: {
+            ...targetOpts,
+            count: target === '$all' ? 1000 : 1,
+            no_filter: {},
+            uuid_option: { string: {} },
+          },
+        },
+        auth(cred),
+        { deadline: Date.now() + 7000 },
+      );
+      let events = 0,
+        fixture = 0;
+
+      call.on('data', (x: RawEvent) => {
+        if (x.event?.event) {
+          events++;
+          const e = x.event.event;
+
+          if (
+            matchesFixture(
+              target,
+              e.stream_identifier?.stream_name?.toString(),
+              e.data,
+            )
+          ) {
+            fixture++;
+          }
+        }
+      });
+      call.on('error', () => {});
+      call.on('status', (s) => resolve({ code: s.code, events, fixture }));
+    });
+  }
+
+  for (const target of ['secured-read', '$$secured-read', '$all']) {
+    for (let i = 0; i < creds.length; i++) {
+      const name = ['admin', 'group', 'nonmember', 'anonymous', 'bad-password'][
+        i
+      ];
+
+      rows.push({
+        name: `sdk ${target} ${name}`,
+        result: await sdkRead(target, creds[i]),
+      });
+      rows.push({
+        name: `raw ${target} ${name}`,
+        result: await rawRead(target, creds[i]),
+      });
+    }
+  }
+
+  return rows;
+}
+
 async function collect(url: string, reference: boolean) {
   const parsed = new URL(url);
 
@@ -201,6 +544,8 @@ async function collect(url: string, reference: boolean) {
   const caFile = parsed.searchParams.get('tlsCaFile');
 
   assert.ok(caFile);
+  // The operator supplies the CA path in the local differential test URL.
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename
   const ssl = grpc.credentials.createSsl(fs.readFileSync(caFile));
   const Streams = pkg('streams').streams.Streams,
     Users = pkg('users').users.Users;
@@ -217,337 +562,10 @@ async function collect(url: string, reference: boolean) {
       await seedMongo();
     }
 
-    // A second metadata write must not erase the first stored event. Stream
-    // visibility is compared below independently of authorization counts.
-    if (reference) {
-      await sdk.setStreamMetadata(
-        'secured-read',
-        {
-          acl: { readRoles: ['readers'], metaReadRoles: ['readers'] },
-          maxCount: 17,
-        },
-        opts(admin),
-      );
-    } else {
-      const client = new MongoClient(process.env.MONGODB_URI ?? '');
+    await seedAdditionalEvents(sdk, reference);
 
-      try {
-        await client.connect();
-        const db = client.db(process.env.MONGODB_DATABASE);
-
-        await db
-          .collection('streams')
-          .updateOne({ _id: '$$secured-read' } as never, {
-            $set: { revision: 1 },
-          });
-        await db.collection('stream_events').insertOne({
-          streamName: '$$secured-read',
-          generation: 0,
-          revision: 1,
-          position: 2,
-          createdAt: new Date(),
-          customMetadata: Buffer.alloc(0),
-          eventId: '00000000-0000-4000-8000-000000000003',
-          metadata: { type: '$metadata', 'content-type': 'application/json' },
-          data: Buffer.from(
-            '{"$maxCount":17,"$acl":{"$r":["readers"],"$mr":["readers"]}}',
-          ),
-        });
-      } finally {
-        await client.close();
-      }
-    }
-
-    // A normal stream with two events guards against applying metastream
-    // visibility to ordinary streams.
-    if (reference) {
-      await sdk.appendToStream(
-        'secured-read',
-        jsonEvent({ type: 'read-second', data: { second: true } }),
-        opts(admin),
-      );
-    } else {
-      const client = new MongoClient(process.env.MONGODB_URI ?? '');
-
-      try {
-        await client.connect();
-        const db = client.db(process.env.MONGODB_DATABASE);
-
-        await db
-          .collection('streams')
-          .updateOne({ _id: 'secured-read' } as never, {
-            $set: { revision: 1 },
-          });
-        await db.collection('stream_events').insertOne({
-          streamName: 'secured-read',
-          generation: 0,
-          revision: 1,
-          position: 3,
-          createdAt: new Date(),
-          customMetadata: Buffer.alloc(0),
-          eventId: '00000000-0000-4000-8000-000000000004',
-          metadata: {
-            type: 'read-second',
-            'content-type': 'application/json',
-          },
-          data: Buffer.from('{"second":true}'),
-        });
-      } finally {
-        await client.close();
-      }
-    }
-
-    const visibility: Record<string, string[]> = {};
-
-    for (const direction of ['forwards', 'backwards'] as const) {
-      const key = `ordinary:${direction}`;
-
-      visibility[key] = [];
-
-      for await (const event of sdk.readStream('secured-read', {
-        ...opts(admin),
-        direction,
-        fromRevision: direction === 'backwards' ? END : START,
-        maxCount: 20,
-      })) {
-        if (event.event) {
-          visibility[key].push(String(event.event.revision));
-        }
-      }
-    }
-
-    for (const direction of ['forwards', 'backwards'] as const) {
-      for (const boundary of [START, END, 0n, 1n, 2n] as const) {
-        const key = `${direction}:${String(boundary)}`;
-
-        visibility[key] = [];
-
-        try {
-          for await (const event of sdk.readStream('$$secured-read', {
-            ...opts(admin),
-            direction,
-            fromRevision: boundary,
-            maxCount: 20,
-          })) {
-            if (event.event) {
-              visibility[key].push(String(event.event.revision));
-            }
-          }
-        } catch (e) {
-          visibility[key].push(
-            `error:${(e as { type?: string }).type ?? 'unknown'}`,
-          );
-        }
-      }
-    }
-
-    for (const direction of ['forwards', 'backwards'] as const) {
-      for (const boundary of ['start', 'end', '0', '1', '2'] as const) {
-        for (const target of direction === 'forwards' && boundary === 'end'
-          ? ['$$secured-read', 'secured-read']
-          : ['$$secured-read']) {
-          const key =
-            target === 'secured-read'
-              ? 'ordinary:grpc:forwards:end'
-              : `grpc:${direction}:${boundary}`;
-
-          visibility[key] = await new Promise<string[]>((resolve) => {
-            const revisions: string[] = [];
-            const call = streams.read(
-              {
-                options: {
-                  stream: {
-                    stream_identifier: {
-                      stream_name: Buffer.from(target),
-                    },
-                    ...(boundary === 'start'
-                      ? { start: {} }
-                      : boundary === 'end'
-                        ? { end: {} }
-                        : { revision: boundary }),
-                  },
-                  read_direction: direction === 'backwards' ? 1 : 0,
-                  count: 20,
-                  no_filter: {},
-                  uuid_option: { string: {} },
-                },
-              },
-              auth(admin),
-              { deadline: Date.now() + 7000 },
-            );
-
-            call.on('data', (row: RawEvent) => {
-              if (row.event?.event) {
-                const revision = row.event.event.stream_revision ?? 0;
-
-                revisions.push(revision.toString());
-              }
-            });
-            call.on('error', () => {});
-            call.on('status', (status) => {
-              if (status.code !== grpc.status.OK) {
-                revisions.push(`error:${status.code}`);
-              }
-
-              resolve(revisions);
-            });
-          });
-        }
-      }
-    }
-
-    console.log(
-      JSON.stringify({
-        visibilitySide: reference ? 'reference' : 'adapter',
-        visibility,
-      }),
-    );
-    const rows: Row[] = [];
-
-    function matchesFixture(
-      target: string,
-      stream: string | undefined,
-      data: unknown,
-    ) {
-      try {
-        const value: unknown =
-          Buffer.isBuffer(data) || typeof data === 'string'
-            ? JSON.parse(data.toString())
-            : data;
-
-        if (typeof value !== 'object' || value === null) {
-          return false;
-        }
-
-        const object = value as {
-          $acl?: { $r?: string[]; $mr?: string[] };
-          secret?: string;
-        };
-
-        if (target === '$$secured-read') {
-          return (
-            stream === target &&
-            object.$acl?.$r?.includes('readers') &&
-            object.$acl?.$mr?.includes('readers')
-          );
-        }
-
-        return stream === 'secured-read' && object.secret === 'fixture';
-      } catch {
-        return false;
-      }
-    }
-
-    async function sdkRead(target: string, cred: Credential | undefined) {
-      let events = 0,
-        fixture = 0,
-        type = 'ok',
-        code: number | undefined;
-
-      try {
-        const iter =
-          target === '$all'
-            ? sdk.readAll({
-                ...opts(cred),
-                fromPosition: START,
-                maxCount: 1000,
-              })
-            : sdk.readStream(target, {
-                ...opts(cred),
-                fromRevision: START,
-                maxCount: 1,
-              });
-
-        for await (const x of iter) {
-          if (x.event) {
-            events++;
-
-            if (matchesFixture(target, x.event.streamId, x.event.data)) {
-              fixture++;
-            }
-          }
-        }
-      } catch (e: unknown) {
-        const error = e as {
-          type?: string;
-          cause?: { code?: number };
-          code?: number;
-        };
-
-        type = error.type || 'error';
-        code = error.cause?.code ?? error.code;
-      }
-
-      return { type, events, fixture, ...(code === undefined ? {} : { code }) };
-    }
-
-    function rawRead(target: string, cred: Credential | undefined) {
-      return new Promise<Result>((resolve) => {
-        const targetOpts =
-          target === '$all'
-            ? { all: { start: {} } }
-            : {
-                stream: {
-                  stream_identifier: { stream_name: Buffer.from(target) },
-                  start: {},
-                },
-              };
-        const call = streams.read(
-          {
-            options: {
-              ...targetOpts,
-              count: target === '$all' ? 1000 : 1,
-              no_filter: {},
-              uuid_option: { string: {} },
-            },
-          },
-          auth(cred),
-          { deadline: Date.now() + 7000 },
-        );
-        let events = 0,
-          fixture = 0;
-
-        call.on('data', (x: RawEvent) => {
-          if (x.event?.event) {
-            events++;
-            const e = x.event.event;
-
-            if (
-              matchesFixture(
-                target,
-                e.stream_identifier?.stream_name?.toString(),
-                e.data,
-              )
-            ) {
-              fixture++;
-            }
-          }
-        });
-        call.on('error', () => {});
-        call.on('status', (s) => resolve({ code: s.code, events, fixture }));
-      });
-    }
-
-    for (const target of ['secured-read', '$$secured-read', '$all']) {
-      for (let i = 0; i < creds.length; i++) {
-        const name = [
-          'admin',
-          'group',
-          'nonmember',
-          'anonymous',
-          'bad-password',
-        ][i];
-
-        rows.push({
-          name: `sdk ${target} ${name}`,
-          result: await sdkRead(target, creds[i]),
-        });
-        rows.push({
-          name: `raw ${target} ${name}`,
-          result: await rawRead(target, creds[i]),
-        });
-      }
-    }
+    const visibility = await collectVisibility(sdk, streams, reference);
+    const rows = await collectRows(sdk, streams);
 
     return { rows, visibility };
   } finally {
@@ -557,22 +575,11 @@ async function collect(url: string, reference: boolean) {
   }
 }
 
-async function main() {
-  assert.equal(process.env.SECURITY_DISPOSABLE, 'yes');
-  assert.ok(password);
-  assert.match(
-    process.env.MONGODB_URI || '',
-    /^mongodb:\/\/127\.0\.0\.1:\d+\/\?directConnection=true$/,
-  );
-  assert.match(process.env.MONGODB_DATABASE || '', /^read_tls_[a-f0-9]{16}$/);
-  const reference = await collect(
-    process.env.SECURITY_REFERENCE_URL ?? '',
-    true,
-  );
-  const adapter = await collect(process.env.SECURITY_ADAPTER_URL ?? '', false);
+type Collection = Awaited<ReturnType<typeof collect>>;
+
+function compareVisibility(reference: Collection, adapter: Collection) {
   let failures = 0,
     inconclusive = false;
-
   // Guard against two empty or identically wrong responses passing the diff.
   const expectedVisibility: Record<string, string[]> = {
     'ordinary:forwards': ['0', '1'],
@@ -632,7 +639,12 @@ async function main() {
     );
   }
 
-  const visibilityFailures = failures;
+  return { failures, inconclusive };
+}
+
+function compareRows(reference: Collection, adapter: Collection) {
+  let failures = 0,
+    inconclusive = false;
 
   for (let i = 0; i < reference.rows.length; i++) {
     const r = reference.rows[i],
@@ -680,6 +692,33 @@ async function main() {
       }),
     );
   }
+
+  return { failures, inconclusive };
+}
+
+async function main() {
+  assert.equal(process.env.SECURITY_DISPOSABLE, 'yes');
+  assert.ok(password);
+  assert.match(
+    process.env.MONGODB_URI || '',
+    /^mongodb:\/\/127\.0\.0\.1:\d+\/\?directConnection=true$/,
+  );
+  assert.match(process.env.MONGODB_DATABASE || '', /^read_tls_[a-f0-9]{16}$/);
+  const reference = await collect(
+    process.env.SECURITY_REFERENCE_URL ?? '',
+    true,
+  );
+  const adapter = await collect(process.env.SECURITY_ADAPTER_URL ?? '', false);
+  let failures = 0,
+    inconclusive = false;
+
+  const visibilityComparison = compareVisibility(reference, adapter);
+  const rowComparison = compareRows(reference, adapter);
+  const visibilityFailures = visibilityComparison.failures;
+
+  failures = visibilityFailures + rowComparison.failures;
+  inconclusive =
+    visibilityComparison.inconclusive || rowComparison.inconclusive;
 
   console.log(
     `READ TLS DIFFERENTIAL ${inconclusive ? 'INCONCLUSIVE' : failures ? 'MISMATCH' : 'PASS'} (${reference.rows.length + Object.keys(reference.visibility).length - failures}/${reference.rows.length + Object.keys(reference.visibility).length}; visibility failures ${visibilityFailures})`,

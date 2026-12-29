@@ -266,34 +266,45 @@ export class PostgresEventStoreService
         );
       }
 
-      if (proposedMessages.length === 0) {
-        return {
-          success: {
-            currentRevision: currentRevision ?? undefined,
-            noStream: currentRevision === null ? {} : undefined,
-            noPosition: {},
-          },
-        };
-      }
-
-      return {
-        success: {
-          currentRevision: nextRevision,
-          position:
-            lastPosition === null
-              ? undefined
-              : {
-                  commitPosition: lastPosition,
-                  preparePosition: lastPosition,
-                },
-        },
-      };
+      return this.appendSuccess(
+        proposedMessages.length,
+        currentRevision,
+        nextRevision,
+        lastPosition,
+      );
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
     } finally {
       client.release();
     }
+  }
+
+  private appendSuccess(
+    count: number,
+    currentRevision: number | null,
+    nextRevision: number,
+    lastPosition: number | null,
+  ): AppendResp {
+    if (count === 0) {
+      return {
+        success: {
+          currentRevision: currentRevision ?? undefined,
+          noStream: currentRevision === null ? {} : undefined,
+          noPosition: {},
+        },
+      };
+    }
+
+    return {
+      success: {
+        currentRevision: nextRevision,
+        position:
+          lastPosition === null
+            ? undefined
+            : { commitPosition: lastPosition, preparePosition: lastPosition },
+      },
+    };
   }
 
   private insertAppendEvents(

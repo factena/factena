@@ -680,6 +680,19 @@ export async function workload(
     return readbackConfirmed;
   }
 
+  function isComplete(appendDrained: boolean, subscriptionCaughtUp: boolean) {
+    return (
+      appendDrained &&
+      subscriptionCaughtUp &&
+      !signal.aborted &&
+      !budgetHit &&
+      streams.every((s) => s.ackEnd >= 0 && !s.pending) &&
+      (o.name !== 'burst' || m.burstsCompleted > 0) &&
+      m.burstRequestedEvents ===
+        m.burstAcknowledgedEvents + m.burstResolvedEvents
+    );
+  }
+
   let observer;
 
   try {
@@ -794,15 +807,7 @@ export async function workload(
     const readbackConfirmed = await verifyReadback();
 
     m.verified = readbackConfirmed;
-    m.complete =
-      appendDrained &&
-      subscriptionCaughtUp &&
-      !signal.aborted &&
-      !budgetHit &&
-      streams.every((s) => s.ackEnd >= 0 && !s.pending) &&
-      (o.name !== 'burst' || m.burstsCompleted > 0) &&
-      m.burstRequestedEvents ===
-        m.burstAcknowledgedEvents + m.burstResolvedEvents;
+    m.complete = isComplete(appendDrained, subscriptionCaughtUp);
 
     if (o.name === 'subscriptions') {
       log({

@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/no-require-imports, typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-member-access, typescript/no-unsafe-return -- Test-only CommonJS preload wraps the MongoDB driver. */
+/* oxlint-disable typescript/no-require-imports -- Test-only CommonJS preload wraps the MongoDB driver. */
 'use strict';
 
 // Once armed, fail the first stream after its in-flight native poll settles,

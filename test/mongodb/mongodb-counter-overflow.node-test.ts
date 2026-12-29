@@ -5,7 +5,7 @@ import { Document, Long, MongoClient } from 'mongodb';
 import { status } from '@grpc/grpc-js';
 import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
 
-test(
+void test(
   'real Mongo counter boundaries abort without state changes',
   { timeout: 90000 },
   async (t) => {

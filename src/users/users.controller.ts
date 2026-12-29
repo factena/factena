@@ -567,7 +567,6 @@ export class UsersController
   }
 
   // Password verification, optimistic concurrency and error mapping share one RPC.
-  // eslint-disable-next-line eslint/complexity
   async changePassword(
     request: {
       options?: {

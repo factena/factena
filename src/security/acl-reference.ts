@@ -38,6 +38,10 @@ async function main() {
   const users = new Users(
     url.host,
     grpc.credentials.createSsl(
+      // This disposable reference harness intentionally reads the CA path from
+      // its operator-supplied connection string, not an RPC or remote response.
+      // Anyone controlling that environment can select the file and TLS trust.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       fs.readFileSync(url.searchParams.get('tlsCaFile') ?? ''),
     ),
     { 'grpc.ssl_target_name_override': 'localhost' },

@@ -25,7 +25,7 @@ import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
 import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
 import { getFreePort } from '../util/get-free-port';
 
-describe('real two-adapter numeric retry versus physical scavenge races', () => {
+void describe('real two-adapter numeric retry versus physical scavenge races', () => {
   let container: StartedTestContainer;
   const apps: INestMicroservice[] = [];
   const clients: KurrentDBClient[] = [];
@@ -220,7 +220,7 @@ describe('real two-adapter numeric retry versus physical scavenge races', () => 
   }
 
   for (const first of ['scavenge', 'retry'] as const) {
-    it(`${first} commits first while physical scavenge conflicts with retry`, async () => {
+    void it(`${first} commits first while physical scavenge conflicts with retry`, async () => {
       const stream = `scavenge-race-${first}-${randomUUID()}`;
       const seed = jsonEvent({ type: 'seed', data: { n: 0 } });
       const a = jsonEvent({ type: 'a', data: { n: 1 } });

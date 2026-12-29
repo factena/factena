@@ -36,24 +36,7 @@ export async function appendInTransaction(
 
   // The counter changes even for a mismatch, replay, or empty append.
   if (secured) {
-    await db
-      .collection('authorization_global_fence')
-      .updateOne(
-        { _id: 'security' } as Document,
-        { $set: { token: randomUUID() } },
-        { upsert: true, session },
-      );
-    const canonical = streamName.startsWith('$$')
-      ? streamName.slice(2)
-      : streamName;
-
-    await db
-      .collection('authorization_fences')
-      .updateOne(
-        { _id: canonical } as Document,
-        { $set: { token: randomUUID() } },
-        { upsert: true, session },
-      );
+    await writeAuthorizationFences(db, session, streamName);
   }
 
   const state = await db
@@ -88,19 +71,13 @@ export async function appendInTransaction(
 
   if (mismatch) {
     if (
-      !streamName.startsWith('$') &&
-      current !== null &&
-      expected !== undefined &&
-      expected >= 0 &&
-      expected < current &&
-      events.length > 0 &&
-      Number.isSafeInteger(expected + events.length) &&
-      expected + events.length <= current &&
-      Number.isSafeInteger(current + 1) &&
-      state?.retryProvenance === 1 &&
-      (state?.visibleFrom ?? 0) === 0 &&
-      !state?.deleted &&
-      (state?.generation ?? 0) === 0
+      canRecognizeNumericAppend(
+        streamName,
+        current,
+        expected,
+        events.length,
+        state,
+      )
     ) {
       const replay = await recognizeNumericAppend(
         session,
@@ -119,38 +96,12 @@ export async function appendInTransaction(
   }
 
   if (!events.length) {
-    return {
-      success: {
-        currentRevision: current ?? undefined,
-        noStream: current === null ? {} : undefined,
-        noPosition: {},
-      },
-    };
+    return emptyAppendSuccess(current);
   }
 
   // This test-only primitive does not authorize writes or fence all inputs.
-  if (
-    process.env.NODE_ENV === 'test' &&
-    process.env.MONGODB_TEST_WRITE_FENCE === 'true'
-  ) {
-    await db
-      .collection('authorization_global_fence')
-      .updateOne(
-        { _id: 'security' } as Document,
-        { $set: { token: randomUUID() } },
-        { upsert: true, session },
-      );
-    const authorizationStream = streamName.startsWith('$$')
-      ? streamName.slice(2)
-      : streamName;
-
-    await db
-      .collection('authorization_fences')
-      .updateOne(
-        { _id: authorizationStream } as Document,
-        { $set: { token: randomUUID() } },
-        { upsert: true, session },
-      );
+  if (testWriteFenceEnabled()) {
+    await writeAuthorizationFences(db, session, streamName);
   }
 
   const revision =
@@ -204,6 +155,72 @@ export async function appendInTransaction(
       },
     },
   };
+}
+
+function testWriteFenceEnabled(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.MONGODB_TEST_WRITE_FENCE === 'true'
+  );
+}
+
+function emptyAppendSuccess(current: number | null): AppendResp {
+  return {
+    success: {
+      currentRevision: current ?? undefined,
+      noStream: current === null ? {} : undefined,
+      noPosition: {},
+    },
+  };
+}
+
+async function writeAuthorizationFences(
+  db: Db,
+  session: ClientSession,
+  streamName: string,
+): Promise<void> {
+  await db
+    .collection('authorization_global_fence')
+    .updateOne(
+      { _id: 'security' } as Document,
+      { $set: { token: randomUUID() } },
+      { upsert: true, session },
+    );
+  const canonical = streamName.startsWith('$$')
+    ? streamName.slice(2)
+    : streamName;
+
+  await db
+    .collection('authorization_fences')
+    .updateOne(
+      { _id: canonical } as Document,
+      { $set: { token: randomUUID() } },
+      { upsert: true, session },
+    );
+}
+
+function canRecognizeNumericAppend(
+  streamName: string,
+  current: number | null,
+  expected: number | undefined,
+  length: number,
+  state: Document | null,
+): expected is number {
+  return (
+    !streamName.startsWith('$') &&
+    current !== null &&
+    expected !== undefined &&
+    expected >= 0 &&
+    expected < current &&
+    length > 0 &&
+    Number.isSafeInteger(expected + length) &&
+    expected + length <= current &&
+    Number.isSafeInteger(current + 1) &&
+    state?.retryProvenance === 1 &&
+    (state?.visibleFrom ?? 0) === 0 &&
+    !state?.deleted &&
+    (state?.generation ?? 0) === 0
+  );
 }
 
 async function recognizeNumericAppend(

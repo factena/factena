@@ -38,6 +38,71 @@ function fail(code: status): never {
   });
 }
 
+function parseCredentials(metadata: Metadata | undefined) {
+  const headers = metadata?.get('authorization') ?? [];
+
+  if (headers.length !== 1 || typeof headers[0] !== 'string') {
+    return fail(status.UNAUTHENTICATED);
+  }
+
+  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(headers[0]);
+
+  if (!match || match[1].length > 5464) {
+    return fail(status.UNAUTHENTICATED);
+  }
+
+  const decoded = Buffer.from(match[1], 'base64');
+
+  if (decoded.length > 4096 || decoded.toString('base64') !== match[1]) {
+    return fail(status.UNAUTHENTICATED);
+  }
+
+  const credential = decoded.toString('utf8');
+
+  if (!Buffer.from(credential, 'utf8').equals(decoded)) {
+    return fail(status.UNAUTHENTICATED);
+  }
+
+  const separator = credential.indexOf(':');
+
+  if (separator <= 0) {
+    return fail(status.UNAUTHENTICATED);
+  }
+
+  const login = credential.slice(0, separator);
+
+  return { login, credential, separator };
+}
+
+function ensureCurrentPrincipal(
+  current: {
+    disabled: unknown;
+    groups: unknown;
+    password_salt: unknown;
+    password_hash: unknown;
+  } | null,
+  salt: Buffer,
+  passwordHash: Buffer,
+  groups: unknown[],
+): void {
+  const currentSalt = asBuffer(current?.password_salt);
+  const currentHash = asBuffer(current?.password_hash);
+
+  if (
+    !current ||
+    current.disabled !== false ||
+    !currentSalt ||
+    !currentHash ||
+    !currentSalt.equals(salt) ||
+    !currentHash.equals(passwordHash) ||
+    !Array.isArray(current.groups) ||
+    current.groups.length !== groups.length ||
+    !current.groups.every((group, i) => group === groups[i])
+  ) {
+    return fail(status.UNAUTHENTICATED);
+  }
+}
+
 /** Experimental only; not wired into the public server or MongoDB authorization. */
 export class MongoPrincipalService implements PrincipalService {
   private readonly client: MongoClient;
@@ -86,37 +151,7 @@ export class MongoPrincipalService implements PrincipalService {
     session?: ClientSession,
     readOne: <T>(work: () => Promise<T>) => Promise<T> = (work) => work(),
   ): Promise<AuthenticatedPrincipal> {
-    const headers = metadata?.get('authorization') ?? [];
-
-    if (headers.length !== 1 || typeof headers[0] !== 'string') {
-      return fail(status.UNAUTHENTICATED);
-    }
-
-    const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(headers[0]);
-
-    if (!match || match[1].length > 5464) {
-      return fail(status.UNAUTHENTICATED);
-    }
-
-    const decoded = Buffer.from(match[1], 'base64');
-
-    if (decoded.length > 4096 || decoded.toString('base64') !== match[1]) {
-      return fail(status.UNAUTHENTICATED);
-    }
-
-    const credential = decoded.toString('utf8');
-
-    if (!Buffer.from(credential, 'utf8').equals(decoded)) {
-      return fail(status.UNAUTHENTICATED);
-    }
-
-    const separator = credential.indexOf(':');
-
-    if (separator <= 0) {
-      return fail(status.UNAUTHENTICATED);
-    }
-
-    const login = credential.slice(0, separator);
+    const { login, credential, separator } = parseCredentials(metadata);
 
     try {
       const users = this.client.db(this.database).collection<{
@@ -167,22 +202,8 @@ export class MongoPrincipalService implements PrincipalService {
       const current = await readOne(() =>
         users.findOne({ _id: login }, { session }),
       );
-      const currentSalt = asBuffer(current?.password_salt);
-      const currentHash = asBuffer(current?.password_hash);
 
-      if (
-        !current ||
-        current.disabled !== false ||
-        !currentSalt ||
-        !currentHash ||
-        !currentSalt.equals(salt) ||
-        !currentHash.equals(passwordHash) ||
-        !Array.isArray(current.groups) ||
-        current.groups.length !== groups.length ||
-        !current.groups.every((group, i) => group === groups[i])
-      ) {
-        return fail(status.UNAUTHENTICATED);
-      }
+      ensureCurrentPrincipal(current, salt, passwordHash, groups);
 
       return Object.freeze({
         login,

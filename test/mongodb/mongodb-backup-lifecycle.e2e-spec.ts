@@ -1,5 +1,6 @@
 import { PassThrough, Writable } from 'node:stream';
-import { readFileSync } from 'node:fs';
+import { openAsBlob } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import * as ts from 'typescript';
 import {
@@ -10,10 +11,13 @@ import {
 
 describe('resource ownership', () => {
   it('retains the container when Mongo connect and startup close both fail', async () => {
-    const source = readFileSync(
-      require.resolve('./mongodb-backup-restore.e2e-spec'),
-      'utf8',
+    const fixture = await openAsBlob(
+      new URL(
+        './mongodb-backup-restore.e2e-spec.ts',
+        pathToFileURL(__filename),
+      ),
     );
+    const source = await fixture.text();
     const file = ts.createSourceFile(
       'fixture.ts',
       source,

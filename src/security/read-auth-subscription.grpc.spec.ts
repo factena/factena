@@ -303,7 +303,11 @@ describe('experimental PostgreSQL Read authentication', () => {
     const sockets = new Set<import('node:net').Socket>();
     const proxy = createServer(
       {
+        // Paths point to certificates generated in this test’s temporary directory.
+        // oxlint-disable-next-line security/detect-non-literal-fs-filename
         key: readFileSync(key),
+        // Paths point to certificates generated in this test’s temporary directory.
+        // oxlint-disable-next-line security/detect-non-literal-fs-filename
         cert: readFileSync(cert),
         ALPNProtocols: ['h2'],
       },

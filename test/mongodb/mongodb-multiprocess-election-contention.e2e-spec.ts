@@ -324,7 +324,7 @@ describe('real two-process election contention', () => {
       allIds.add(seed.id);
       await waitFor(() => seen.length === 1, 'seed subscription');
 
-      for (let round = 0; round < 2; round++) {
+      const runContentionRound = async (round: number) => {
         const winner = round % 2,
           loser = 1 - winner;
         const events = [
@@ -690,6 +690,10 @@ describe('real two-process election contention', () => {
         }
 
         throwErrors(roundErrors);
+      };
+
+      for (let round = 0; round < 2; round++) {
+        await runContentionRound(round);
       }
 
       await new Promise((resolve) => setTimeout(resolve, 2000));

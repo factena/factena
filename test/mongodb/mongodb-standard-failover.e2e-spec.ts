@@ -244,7 +244,7 @@ describe('MongoDB standard write path across replica-set elections', () => {
         if (committed) {
           const original = await mongo
             .db('standard_failover')
-            .collection('stream_events')
+            .collection<{ position: number }>('stream_events')
             .findOne({ streamName: stream, generation: 0, revision: count });
 
           expect(original).not.toBeNull();

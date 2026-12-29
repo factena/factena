@@ -1,4 +1,4 @@
-/* oxlint-disable typescript/no-require-imports, typescript/no-unsafe-assignment, typescript/no-unsafe-return, typescript/no-unsafe-call, typescript/no-unsafe-member-access -- CommonJS node:test process harness is runtime-checked. */
+/* oxlint-disable typescript/no-require-imports, typescript/no-unsafe-assignment, typescript/no-unsafe-return -- CommonJS node:test process harness is runtime-checked. */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
@@ -9,6 +9,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 
+/** @returns {Promise<number>} */
 async function port() {
   const server = net.createServer();
 
@@ -20,6 +21,7 @@ async function port() {
   return value;
 }
 
+/** @param {Record<string, string>} config @param {RegExp} expected */
 async function startup(config, expected) {
   const publicPort = await port();
   let internalPort = await port();
@@ -63,6 +65,7 @@ async function startup(config, expected) {
   child.stdout.on('data', (data) => (output += data));
   child.stderr.on('data', (data) => (output += data));
   let seen = false;
+  /** @param {number} p */
   const probe = (p) =>
     new Promise((resolve) => {
       const socket = net.connect(p, '127.0.0.1');
@@ -100,7 +103,7 @@ async function startup(config, expected) {
   assert.equal(seen, false, 'a listener was observed');
 }
 
-test(
+void test(
   'secure mode requires both TLS files before starting listeners',
   { timeout: 20000 },
   async () => {
@@ -111,7 +114,7 @@ test(
   },
 );
 
-test(
+void test(
   'secure mode validates backend, explicit URL, TLS contents, and mode spelling',
   { timeout: 90000 },
   async () => {
@@ -177,7 +180,7 @@ test(
   },
 );
 
-test(
+void test(
   'all nonempty experimental flag subsets remain refused even with complete secure prerequisites',
   { timeout: 120000 },
   async () => {
@@ -239,7 +242,7 @@ test(
   },
 );
 
-test(
+void test(
   'complete secure configuration remains unavailable until actual bundle and all surfaces are installed and verified',
   { timeout: 20000 },
   async () => {

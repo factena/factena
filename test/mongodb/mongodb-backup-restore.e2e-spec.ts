@@ -515,56 +515,60 @@ describe('MongoDB full replica-set dump and restore', () => {
         failure = e;
       }
 
-      const cleanupErrors: unknown[] = [];
+      const finishDumpSupervisor = async () => {
+        const cleanupErrors: unknown[] = [];
 
-      if (stopped) {
+        if (stopped) {
+          try {
+            await signal('resume', 'RESUMED');
+          } catch (e) {
+            cleanupErrors.push(e);
+          }
+        }
+
+        if (!dumpExited) {
+          dump.stdin.end(failure || cleanupErrors.length ? '' : 'wait\n');
+        }
+
+        let exitCode: number | null = null;
+
         try {
-          await signal('resume', 'RESUMED');
+          exitCode = await bounded(dumpExit, 'mongodump exit');
         } catch (e) {
           cleanupErrors.push(e);
+          dump.kill('SIGKILL'); // This ChildProcess is the Docker CLI we spawned.
+
+          try {
+            await bounded(dumpExit, 'docker child reap');
+          } catch (reap) {
+            cleanupErrors.push(reap);
+          }
         }
-      }
 
-      if (!dumpExited) {
-        dump.stdin.end(failure || cleanupErrors.length ? '' : 'wait\n');
-      }
-
-      let exitCode: number | null = null;
-
-      try {
-        exitCode = await bounded(dumpExit, 'mongodump exit');
-      } catch (e) {
-        cleanupErrors.push(e);
-        dump.kill('SIGKILL'); // This ChildProcess is the Docker CLI we spawned.
-
-        try {
-          await bounded(dumpExit, 'docker child reap');
-        } catch (reap) {
-          cleanupErrors.push(reap);
+        if (input.error() && input.error() !== failure) {
+          cleanupErrors.push(input.error());
         }
-      }
 
-      if (input.error() && input.error() !== failure) {
-        cleanupErrors.push(input.error());
-      }
+        if (failure && exitCode !== 0) {
+          cleanupErrors.push(new Error(`supervisor exit ${exitCode}: ${log}`));
+        }
 
-      if (failure && exitCode !== 0) {
-        cleanupErrors.push(new Error(`supervisor exit ${exitCode}: ${log}`));
-      }
+        if (failure || cleanupErrors.length) {
+          throw new AggregateError(
+            [...(failure ? [failure] : []), ...cleanupErrors],
+            'dump gate or cleanup failed',
+          );
+        }
 
-      if (failure || cleanupErrors.length) {
-        throw new AggregateError(
-          [...(failure ? [failure] : []), ...cleanupErrors],
-          'dump gate or cleanup failed',
-        );
-      }
+        mark('dump-exited');
+        console.info(`backup barrier (monotonic ns): ${order.join(' -> ')}`);
 
-      mark('dump-exited');
-      console.info(`backup barrier (monotonic ns): ${order.join(' -> ')}`);
+        if (exitCode !== 0) {
+          throw new Error(`mongodump exit ${exitCode}: ${log}`);
+        }
+      };
 
-      if (exitCode !== 0) {
-        throw new Error(`mongodump exit ${exitCode}: ${log}`);
-      }
+      await finishDumpSupervisor();
 
       tracker.assertOpen();
       execFileSync(

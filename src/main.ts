@@ -339,6 +339,22 @@ export async function startProbeProxy(
       upstreamSocket.destroy();
     };
 
+    const matchPreface = (chunk: Buffer) => {
+      if (prefacePossible && matched < preface.length) {
+        for (const byte of chunk) {
+          if (byte !== preface[matched]) {
+            prefacePossible = false;
+            break;
+          }
+
+          if (++matched === preface.length) {
+            clearTimeout(deadline);
+            break;
+          }
+        }
+      }
+    };
+
     clientSocket.on('data', (chunk: Buffer) => {
       if (policy && !routed) {
         if (handled) {
@@ -391,19 +407,7 @@ export async function startProbeProxy(
         }
       }
 
-      if (prefacePossible && matched < preface.length) {
-        for (const byte of chunk) {
-          if (byte !== preface[matched]) {
-            prefacePossible = false;
-            break;
-          }
-
-          if (++matched === preface.length) {
-            clearTimeout(deadline);
-            break;
-          }
-        }
-      }
+      matchPreface(chunk);
 
       if (routed) {
         return;

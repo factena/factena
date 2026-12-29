@@ -336,21 +336,25 @@ describe('real two-adapter retry lifecycle races', () => {
 
           expect(a.error).toBeUndefined();
 
-          if (first === 'delete') {
-            expect(b.error?.constructor?.name).toBe(
-              kind === 'soft'
-                ? 'WrongExpectedVersionError'
-                : 'StreamDeletedError',
-            );
-          } else {
-            const result = first === 'retry' ? a : b;
+          const assertRaceOutcomes = () => {
+            if (first === 'delete') {
+              expect(b.error?.constructor?.name).toBe(
+                kind === 'soft'
+                  ? 'WrongExpectedVersionError'
+                  : 'StreamDeletedError',
+              );
+            } else {
+              const result = first === 'retry' ? a : b;
 
-            expect(result.error).toBeUndefined();
-            expect(result.value.nextExpectedRevision).toEqual(
-              original.nextExpectedRevision,
-            );
-            expect(result.value.position).toEqual(original.position);
-          }
+              expect(result.error).toBeUndefined();
+              expect(result.value.nextExpectedRevision).toEqual(
+                original.nextExpectedRevision,
+              );
+              expect(result.value.position).toEqual(original.position);
+            }
+          };
+
+          assertRaceOutcomes();
 
           const after: { value?: unknown; error?: Error } = await retry(1).then(
             (value) => ({ value }),
@@ -393,39 +397,43 @@ describe('real two-adapter retry lifecycle races', () => {
             Number(original.position?.commit),
           );
 
-          if (kind === 'soft') {
-            const read: any[] = [];
+          const assertDeletedStreamRead = async () => {
+            if (kind === 'soft') {
+              const read: any[] = [];
 
-            try {
-              for await (const item of clients[0].readStream(stream, {
-                fromRevision: START,
-                maxCount: 10,
-              })) {
-                read.push(item);
+              try {
+                for await (const item of clients[0].readStream(stream, {
+                  fromRevision: START,
+                  maxCount: 10,
+                })) {
+                  read.push(item);
+                }
+              } catch (e: unknown) {
+                const error = e as Error;
+
+                expect(error.constructor.name).toBe('StreamNotFoundError');
               }
-            } catch (e: unknown) {
-              const error = e as Error;
 
-              expect(error.constructor.name).toBe('StreamNotFoundError');
-            }
+              expect(read).toHaveLength(0);
+            } else {
+              let name = '';
 
-            expect(read).toHaveLength(0);
-          } else {
-            let name = '';
-
-            try {
-              for await (const _ of clients[0].readStream(stream, {
-                fromRevision: START,
-                maxCount: 10,
-              })) {
-                // Consume the stream until the expected error.
+              try {
+                for await (const _ of clients[0].readStream(stream, {
+                  fromRevision: START,
+                  maxCount: 10,
+                })) {
+                  // Consume the stream until the expected error.
+                }
+              } catch (e: unknown) {
+                name = (e as Error).constructor.name;
               }
-            } catch (e: unknown) {
-              name = (e as Error).constructor.name;
-            }
 
-            expect(name).toBe('StreamDeletedError');
-          }
+              expect(name).toBe('StreamDeletedError');
+            }
+          };
+
+          await assertDeletedStreamRead();
         } finally {
           release();
           server.close();

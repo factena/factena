@@ -11,7 +11,7 @@ const {
   MongoPrincipalService,
 } = require('../../src/mongodb/mongodb-principal.service');
 
-test(
+void test(
   'Mongo principal uses the caller snapshot and borrowed client',
   { timeout: 120000 },
   async () => {

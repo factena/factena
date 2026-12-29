@@ -12,7 +12,7 @@ const {
 } = require('@kurrent/kurrentdb-client/dist/Client/parseConnectionString');
 const { spawnSync } = require('node:child_process');
 
-test('rejects duplicate TLS options which the SDK applies last', () => {
+void test('rejects duplicate TLS options which the SDK applies last', () => {
   const url =
     'kurrentdb://localhost:2113?tls=true&tlsCaFile=/etc/ssl/certs/ca-certificates.crt&TLS=false';
 
@@ -39,7 +39,7 @@ test('rejects duplicate TLS options which the SDK applies last', () => {
   assert.doesNotMatch(result.stdout + result.stderr, /secret|wrong/);
 });
 
-test('SDK-parsed TLS configuration is constrained and duplicates rejected', () => {
+void test('SDK-parsed TLS configuration is constrained and duplicates rejected', () => {
   const base = 'kurrentdb://localhost:2113?tls=true&tlsCaFile=/tmp/a';
   const safe =
     'kurrentdb://localhost:2113?T-L_S=true&TLS_CA_FILE=/tmp/a&TLS_VERIFY_CERT=true';
@@ -68,13 +68,13 @@ test('SDK-parsed TLS configuration is constrained and duplicates rejected', () =
   );
 });
 
-test('only authentication failures count as rejection', () => {
+void test('only authentication failures count as rejection', () => {
   assert.equal(classify({ code: 16 }), 'denied');
   assert.equal(classify({ code: 7 }), 'denied');
   assert.equal(classify({ code: 14 }), 'error');
 });
 
-test('a discrepancy fails rather than declaring adapter secure', () => {
+void test('a discrepancy fails rather than declaring adapter secure', () => {
   assert.equal(
     verdict(
       { valid: 'ok', invalid: 'denied', anonymous: 'denied' },

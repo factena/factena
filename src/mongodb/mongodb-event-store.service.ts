@@ -54,6 +54,25 @@ import {
   toBuffer,
 } from './mongodb-values';
 
+import { authenticatedReadStream } from './mongodb-authenticated-read-stream';
+
+function isGroupAppendEligible(
+  secured: boolean,
+  streamName: string,
+  options: NonNullable<AppendReq['options']>,
+  count: number,
+): boolean {
+  return (
+    !secured &&
+    !streamName.startsWith('$') &&
+    options.any !== undefined &&
+    options.revision === undefined &&
+    options.noStream === undefined &&
+    options.streamExists === undefined &&
+    count === 1
+  );
+}
+
 export class MongoEventStoreService
   extends MongoEventStoreLifecycle
   implements EventStoreBackend
@@ -104,35 +123,7 @@ export class MongoEventStoreService
             ).authenticateWithSession(metadata, session, (work) =>
               this.readOne(cursorCleanup, work),
             );
-            const options = request.options;
-            const bytes = options?.stream?.streamIdentifier?.streamName;
-            const raw =
-              options?.all && !options.stream
-                ? '$all'
-                : bytes
-                  ? Buffer.from(bytes).toString('utf8')
-                  : '';
-            const count =
-              options?.count === undefined ? NaN : toNumber(options.count);
-
-            if (
-              !raw ||
-              (options?.all && options.stream) ||
-              options?.subscription ||
-              options?.resolveLinks ||
-              !Number.isSafeInteger(count) ||
-              count < 1 ||
-              count > 1000
-            ) {
-              throw denied();
-            }
-
-            const isMeta = raw.startsWith('$$');
-            const stream = isMeta ? raw.slice(2) : raw;
-
-            if (!stream) {
-              throw denied();
-            }
+            const { stream, isMeta } = authenticatedReadStream(request, denied);
 
             const state = async (
               name: string,
@@ -289,14 +280,8 @@ export class MongoEventStoreService
     );
 
     if (
-      !secured &&
       this.groupDispatcher &&
-      !streamName.startsWith('$') &&
-      options.any !== undefined &&
-      options.revision === undefined &&
-      options.noStream === undefined &&
-      options.streamExists === undefined &&
-      events.length === 1
+      isGroupAppendEligible(secured, streamName, options, events.length)
     ) {
       // Group cleanup is governed by its own ownership protocol.
       if (cleanup) {

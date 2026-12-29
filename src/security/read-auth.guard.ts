@@ -161,6 +161,115 @@ export class ReadAuthGuard implements CanActivate {
     return this.activate(context);
   }
 
+  private async activateMongo(context: ExecutionContext): Promise<boolean> {
+    if (
+      process.env.SECURITY_DISPOSABLE !== 'yes' ||
+      !/^127\.0\.0\.1:\d+$/.test(process.env.GRPC_URL ?? '') ||
+      !(this.backend instanceof MongoEventStoreService)
+    ) {
+      throw new RpcException({
+        code: status.UNAVAILABLE,
+        message: 'Read authentication configuration unavailable',
+      });
+    }
+
+    const request = context.switchToRpc().getData<ReadReq>();
+    const metadata = context.switchToRpc().getContext<Metadata>();
+    const call = context.getArgByIndex<
+      ServerWritableStream<ReadReq, ReadResp> | undefined
+    >(2);
+
+    if (call?.cancelled) {
+      throw new RpcException({
+        code: status.CANCELLED,
+        message: 'Read cancelled',
+      });
+    }
+
+    const responses = await this.backend.readAuthenticated(request, metadata);
+
+    if (call?.cancelled) {
+      throw new RpcException({
+        code: status.CANCELLED,
+        message: 'Read cancelled',
+      });
+    }
+
+    ReadAuthGuard.results.set(request, responses);
+
+    return true;
+  }
+
+  private validateSubscriptionPage(
+    responses: ReadResp[],
+    subscriptionRevision: number | undefined,
+    subscriptionCurrentRevision: number | null,
+  ): void {
+    if (subscriptionRevision !== undefined) {
+      let expected = subscriptionRevision;
+
+      for (const response of responses) {
+        const revision = response.event?.event?.streamRevision;
+
+        if (revision === undefined || toNumber(revision) !== expected) {
+          throw new RpcException({
+            code: status.FAILED_PRECONDITION,
+            message: 'Subscription cursor gap',
+          });
+        }
+
+        expected++;
+      }
+
+      if (
+        responses.length < 100 &&
+        subscriptionCurrentRevision !== null &&
+        expected <= subscriptionCurrentRevision
+      ) {
+        throw new RpcException({
+          code: status.FAILED_PRECONDITION,
+          message: 'Subscription cursor gap',
+        });
+      }
+    }
+  }
+
+  private async subscriptionState(
+    override: ReadReq | undefined,
+    request: ReadReq,
+    client: PoolClient,
+  ) {
+    let subscriptionRevision: number | undefined;
+    let subscriptionCurrentRevision: number | null = null;
+
+    if (override) {
+      const name = Buffer.from(
+        request.options!.stream!.streamIdentifier!.streamName,
+      ).toString('utf8');
+      const state = await getStreamRetentionPolicy(client, name);
+
+      if (
+        state.currentGeneration !== 0 ||
+        state.currentRevision === null ||
+        state.deletedAt ||
+        state.maxAge !== null ||
+        state.maxCount !== null ||
+        state.truncateBefore !== null ||
+        (await isStreamTombstoned(name, client))
+      ) {
+        throw new RpcException({
+          code: status.FAILED_PRECONDITION,
+          message: 'Subscription stream state unsupported',
+        });
+      }
+
+      subscriptionRevision = toNumber(request.options!.stream!.revision!);
+      subscriptionCurrentRevision = state.currentRevision;
+    }
+
+    return { subscriptionRevision, subscriptionCurrentRevision };
+  }
+
   private async activate(
     context: ExecutionContext,
     override?: ReadReq,
@@ -172,42 +281,7 @@ export class ReadAuthGuard implements CanActivate {
     }
 
     if (mode === 'true' && process.env.EVENT_STORE_BACKEND === 'mongodb') {
-      if (
-        process.env.SECURITY_DISPOSABLE !== 'yes' ||
-        !/^127\.0\.0\.1:\d+$/.test(process.env.GRPC_URL ?? '') ||
-        !(this.backend instanceof MongoEventStoreService)
-      ) {
-        throw new RpcException({
-          code: status.UNAVAILABLE,
-          message: 'Read authentication configuration unavailable',
-        });
-      }
-
-      const request = context.switchToRpc().getData<ReadReq>();
-      const metadata = context.switchToRpc().getContext<Metadata>();
-      const call = context.getArgByIndex<
-        ServerWritableStream<ReadReq, ReadResp> | undefined
-      >(2);
-
-      if (call?.cancelled) {
-        throw new RpcException({
-          code: status.CANCELLED,
-          message: 'Read cancelled',
-        });
-      }
-
-      const responses = await this.backend.readAuthenticated(request, metadata);
-
-      if (call?.cancelled) {
-        throw new RpcException({
-          code: status.CANCELLED,
-          message: 'Read cancelled',
-        });
-      }
-
-      ReadAuthGuard.results.set(request, responses);
-
-      return true;
+      return this.activateMongo(context);
     }
 
     if (
@@ -258,63 +332,16 @@ export class ReadAuthGuard implements CanActivate {
       await this.authorize(context, client, checkCancelled, request);
       checkCancelled();
 
-      let subscriptionRevision: number | undefined;
-      let subscriptionCurrentRevision: number | null = null;
-
-      if (override) {
-        const name = Buffer.from(
-          request.options!.stream!.streamIdentifier!.streamName,
-        ).toString('utf8');
-        const state = await getStreamRetentionPolicy(client, name);
-
-        if (
-          state.currentGeneration !== 0 ||
-          state.currentRevision === null ||
-          state.deletedAt ||
-          state.maxAge !== null ||
-          state.maxCount !== null ||
-          state.truncateBefore !== null ||
-          (await isStreamTombstoned(name, client))
-        ) {
-          throw new RpcException({
-            code: status.FAILED_PRECONDITION,
-            message: 'Subscription stream state unsupported',
-          });
-        }
-
-        subscriptionRevision = toNumber(request.options!.stream!.revision!);
-        subscriptionCurrentRevision = state.currentRevision;
-      }
+      const { subscriptionRevision, subscriptionCurrentRevision } =
+        await this.subscriptionState(override, request, client);
 
       const responses = await this.backend.readWithClient(request, client);
 
-      if (subscriptionRevision !== undefined) {
-        let expected = subscriptionRevision;
-
-        for (const response of responses) {
-          const revision = response.event?.event?.streamRevision;
-
-          if (revision === undefined || toNumber(revision) !== expected) {
-            throw new RpcException({
-              code: status.FAILED_PRECONDITION,
-              message: 'Subscription cursor gap',
-            });
-          }
-
-          expected++;
-        }
-
-        if (
-          responses.length < 100 &&
-          subscriptionCurrentRevision !== null &&
-          expected <= subscriptionCurrentRevision
-        ) {
-          throw new RpcException({
-            code: status.FAILED_PRECONDITION,
-            message: 'Subscription cursor gap',
-          });
-        }
-      }
+      this.validateSubscriptionPage(
+        responses,
+        subscriptionRevision,
+        subscriptionCurrentRevision,
+      );
 
       checkCancelled();
       await client.query('COMMIT');
@@ -344,101 +371,7 @@ export class ReadAuthGuard implements CanActivate {
     }
   }
 
-  private async authorize(
-    context: ExecutionContext,
-    client: PoolClient,
-    checkCancelled: () => void,
-    request: ReadReq,
-  ): Promise<void> {
-    const rpc = context.switchToRpc();
-    const authMetadata = rpc.getContext<Metadata>();
-
-    // Anonymous reads remain denied; do not treat absent credentials as a
-    // failed authentication attempt or enable public ACL access here.
-    if (!authMetadata?.get('authorization').length) {
-      throw new RpcException({
-        code: status.PERMISSION_DENIED,
-        message: 'Read not authorized',
-      });
-    }
-
-    const call = context.getArgByIndex<
-      ServerWritableStream<ReadReq, ReadResp> | undefined
-    >(2);
-    const cancellation = new AbortController();
-    const onCancel = () => cancellation.abort();
-
-    call?.on('cancelled', onCancel);
-
-    if (call?.cancelled) {
-      cancellation.abort();
-    }
-
-    const deadline = call?.getDeadline();
-    const deadlineMs = deadline instanceof Date ? deadline.getTime() : deadline;
-    const remaining =
-      deadlineMs === undefined ? Infinity : deadlineMs - Date.now();
-
-    if (remaining <= 0) {
-      cancellation.abort();
-    }
-
-    const timer =
-      Number.isFinite(remaining) && remaining > 0 && remaining <= 2147483647
-        ? setTimeout(onCancel, remaining)
-        : undefined;
-    let principal: AuthenticatedPrincipal;
-
-    try {
-      principal = await this.principals.authenticate(
-        authMetadata,
-        client,
-        call ? cancellation.signal : undefined,
-      );
-    } finally {
-      call?.removeListener('cancelled', onCancel);
-
-      if (timer) {
-        clearTimeout(timer);
-      }
-    }
-
-    checkCancelled();
-    const options = request?.options;
-    const bytes = options?.stream?.streamIdentifier?.streamName;
-    const raw =
-      options?.all && !options?.stream
-        ? '$all'
-        : bytes
-          ? Buffer.from(bytes).toString('utf8')
-          : '';
-
-    const count = options?.count === undefined ? NaN : toNumber(options.count);
-
-    if (
-      !raw ||
-      options?.subscription ||
-      options?.resolveLinks ||
-      !Number.isSafeInteger(count) ||
-      count < 1 ||
-      count > 1000
-    ) {
-      throw new RpcException({
-        code: status.PERMISSION_DENIED,
-        message: 'Read not authorized',
-      });
-    }
-
-    const isMeta = raw.startsWith('$$');
-    const stream = isMeta ? raw.slice(2) : raw;
-
-    if (!stream) {
-      throw new RpcException({
-        code: status.PERMISSION_DENIED,
-        message: 'Read not authorized',
-      });
-    }
-
+  private async loadAuthorizationState(client: PoolClient, stream: string) {
     let metadata: unknown = {};
     let settings: Record<string, unknown> = {};
 
@@ -504,6 +437,139 @@ export class ReadAuthGuard implements CanActivate {
         message: 'Read authorization unavailable',
       });
     }
+
+    return { metadata, settings };
+  }
+
+  private async authenticateRead(
+    context: ExecutionContext,
+    client: PoolClient,
+    authMetadata: Metadata,
+  ): Promise<AuthenticatedPrincipal> {
+    const call = context.getArgByIndex<
+      ServerWritableStream<ReadReq, ReadResp> | undefined
+    >(2);
+    const cancellation = new AbortController();
+    const onCancel = () => cancellation.abort();
+
+    call?.on('cancelled', onCancel);
+
+    if (call?.cancelled) {
+      cancellation.abort();
+    }
+
+    const deadline = call?.getDeadline();
+    const deadlineMs = deadline instanceof Date ? deadline.getTime() : deadline;
+    const remaining =
+      deadlineMs === undefined ? Infinity : deadlineMs - Date.now();
+
+    if (remaining <= 0) {
+      cancellation.abort();
+    }
+
+    const timer =
+      Number.isFinite(remaining) && remaining > 0 && remaining <= 2147483647
+        ? setTimeout(onCancel, remaining)
+        : undefined;
+    let principal: AuthenticatedPrincipal;
+
+    try {
+      principal = await this.principals.authenticate(
+        authMetadata,
+        client,
+        call ? cancellation.signal : undefined,
+      );
+    } finally {
+      call?.removeListener('cancelled', onCancel);
+
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+
+    return principal;
+  }
+
+  private readStreamName(request: ReadReq): string {
+    const options = request?.options;
+    const bytes = options?.stream?.streamIdentifier?.streamName;
+    const raw =
+      options?.all && !options?.stream
+        ? '$all'
+        : bytes
+          ? Buffer.from(bytes).toString('utf8')
+          : '';
+
+    return raw;
+  }
+
+  private authorizedStream(request: ReadReq): {
+    stream: string;
+    isMeta: boolean;
+  } {
+    const options = request?.options;
+    const raw = this.readStreamName(request);
+
+    const count = options?.count === undefined ? NaN : toNumber(options.count);
+
+    if (
+      !raw ||
+      options?.subscription ||
+      options?.resolveLinks ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      count > 1000
+    ) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Read not authorized',
+      });
+    }
+
+    const isMeta = raw.startsWith('$$');
+    const stream = isMeta ? raw.slice(2) : raw;
+
+    if (!stream) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Read not authorized',
+      });
+    }
+
+    return { stream, isMeta };
+  }
+
+  private async authorize(
+    context: ExecutionContext,
+    client: PoolClient,
+    checkCancelled: () => void,
+    request: ReadReq,
+  ): Promise<void> {
+    const rpc = context.switchToRpc();
+    const authMetadata = rpc.getContext<Metadata>();
+
+    // Anonymous reads remain denied; do not treat absent credentials as a
+    // failed authentication attempt or enable public ACL access here.
+    if (!authMetadata?.get('authorization').length) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Read not authorized',
+      });
+    }
+
+    const principal = await this.authenticateRead(
+      context,
+      client,
+      authMetadata,
+    );
+
+    checkCancelled();
+    const { stream, isMeta } = this.authorizedStream(request);
+
+    const { metadata, settings } = await this.loadAuthorizationState(
+      client,
+      stream,
+    );
 
     if (
       !evaluateAcl({

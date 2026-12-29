@@ -33,34 +33,38 @@ const validAcl = (v: unknown): v is Record<string, unknown> =>
   record(v) &&
   Object.values(keys).every((k) => !Object.hasOwn(v, k) || roles(v[k]));
 
+function validRequest(request: AclRequest): boolean {
+  return (
+    !!request &&
+    typeof request.stream === 'string' &&
+    !!request.stream &&
+    Object.hasOwn(keys, request.action) &&
+    request.defaultsKnown === true &&
+    record(request.metadata)
+  );
+}
+
+function validPrincipal(principal: AclPrincipal | null): boolean {
+  return (
+    principal === null ||
+    (record(principal) &&
+      typeof principal.username === 'string' &&
+      !!principal.username &&
+      Array.isArray(principal.groups) &&
+      principal.groups.every((x) => typeof x === 'string'))
+  );
+}
+
 export function evaluateAcl(request: AclRequest): boolean {
-  if (
-    !request ||
-    typeof request.stream !== 'string' ||
-    !request.stream ||
-    !Object.hasOwn(keys, request.action) ||
-    request.defaultsKnown !== true ||
-    !record(request.metadata)
-  ) {
+  if (!validRequest(request) || !validPrincipal(request.principal)) {
     return false;
   }
 
   const principal = request.principal;
+  // validRequest established that metadata is a record.
+  const metadata = request.metadata as Record<string, unknown>;
 
-  if (
-    principal !== null &&
-    (!record(principal) ||
-      typeof principal.username !== 'string' ||
-      !principal.username ||
-      !Array.isArray(principal.groups) ||
-      !principal.groups.every((x) => typeof x === 'string'))
-  ) {
-    return false;
-  }
-
-  const acl = Object.hasOwn(request.metadata, '$acl')
-    ? request.metadata.$acl
-    : {};
+  const acl = Object.hasOwn(metadata, '$acl') ? metadata.$acl : {};
   const fallback = (
     request.stream.startsWith('$') ? request.systemDefault : request.userDefault
   ) as Record<string, unknown> | undefined;

@@ -7,7 +7,7 @@ import { MongoClient } from 'mongodb';
 import { GenericContainer, Wait } from 'testcontainers';
 import { MongoPrincipalService } from '../../src/mongodb/mongodb-principal.service';
 
-test(
+void test(
   'experimental Mongo principal survives reconnect and enforces credentials, disabled and groups',
   { timeout: 120000 },
   async () => {

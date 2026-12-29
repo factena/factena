@@ -148,27 +148,11 @@ export class StreamsController {
       void (async () => {
         try {
           if (request.options?.subscription) {
-            const securedSubscription =
-              process.env.EXPERIMENTAL_READ_AUTH === 'true'
-                ? this.readAuth?.takeSubscription(request)
-                : undefined;
-
-            if (
-              process.env.EXPERIMENTAL_READ_AUTH === 'true' &&
-              !securedSubscription
-            ) {
-              throw new RpcException({
-                code: status.UNAVAILABLE,
-                message: 'Secure subscription unavailable',
-              });
-            }
-
-            const responses = securedSubscription
-              ? this.secureSubscription(
-                  securedSubscription,
-                  readLifetime.signal,
-                )
-              : this.eventStore.subscribeToStream(request, () => cancelled);
+            const responses = this.subscriptionResponses(
+              request,
+              readLifetime.signal,
+              () => cancelled,
+            );
 
             for await (const response of responses) {
               if (cancelled) {
@@ -245,6 +229,28 @@ export class StreamsController {
         call?.off('cancelled', cancelHandler);
       };
     });
+  }
+
+  private subscriptionResponses(
+    request: ReadReq,
+    signal: AbortSignal,
+    cancelled: () => boolean,
+  ) {
+    const securedSubscription =
+      process.env.EXPERIMENTAL_READ_AUTH === 'true'
+        ? this.readAuth?.takeSubscription(request)
+        : undefined;
+
+    if (process.env.EXPERIMENTAL_READ_AUTH === 'true' && !securedSubscription) {
+      throw new RpcException({
+        code: status.UNAVAILABLE,
+        message: 'Secure subscription unavailable',
+      });
+    }
+
+    return securedSubscription
+      ? this.secureSubscription(securedSubscription, signal)
+      : this.eventStore.subscribeToStream(request, cancelled);
   }
 
   private async *secureSubscription(
@@ -360,7 +366,7 @@ export class StreamsController {
         .finally(writeContext.dispose);
     });
 
-    call.on('error', (error) => {
+    call.on('error', (error: Error) => {
       if (!completed) {
         completed = true;
         operation.failed();
@@ -608,7 +614,7 @@ export class StreamsController {
     call.on('close', () => {
       session.onClose();
     });
-    call.on('error', (error) => {
+    call.on('error', (error: Error) => {
       session.onError(error);
     });
   }

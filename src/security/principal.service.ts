@@ -34,6 +34,43 @@ function unavailable(): never {
   });
 }
 
+function parseCredentials(metadata: Metadata | undefined) {
+  const headers = metadata?.get('authorization') ?? [];
+
+  if (headers.length !== 1 || typeof headers[0] !== 'string') {
+    return denied();
+  }
+
+  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(headers[0]);
+
+  if (!match || match[1].length > 5464) {
+    return denied();
+  }
+
+  const decoded = Buffer.from(match[1], 'base64');
+
+  if (decoded.length > 4096 || decoded.toString('base64') !== match[1]) {
+    return denied();
+  }
+
+  const credential = decoded.toString('utf8');
+
+  if (!Buffer.from(credential, 'utf8').equals(decoded)) {
+    return denied();
+  }
+
+  const separator = credential.indexOf(':');
+
+  if (separator <= 0) {
+    return denied();
+  }
+
+  const login = credential.slice(0, separator);
+  const password = credential.slice(separator + 1);
+
+  return { login, password };
+}
+
 @Injectable()
 export class PostgresPrincipalService
   implements PrincipalService, OnModuleDestroy
@@ -45,38 +82,7 @@ export class PostgresPrincipalService
     client?: PoolClient,
     signal?: AbortSignal,
   ): Promise<AuthenticatedPrincipal> {
-    const headers = metadata?.get('authorization') ?? [];
-
-    if (headers.length !== 1 || typeof headers[0] !== 'string') {
-      return denied();
-    }
-
-    const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/.exec(headers[0]);
-
-    if (!match || match[1].length > 5464) {
-      return denied();
-    }
-
-    const decoded = Buffer.from(match[1], 'base64');
-
-    if (decoded.length > 4096 || decoded.toString('base64') !== match[1]) {
-      return denied();
-    }
-
-    const credential = decoded.toString('utf8');
-
-    if (!Buffer.from(credential, 'utf8').equals(decoded)) {
-      return denied();
-    }
-
-    const separator = credential.indexOf(':');
-
-    if (separator <= 0) {
-      return denied();
-    }
-
-    const login = credential.slice(0, separator);
-    const password = credential.slice(separator + 1);
+    const { login, password } = parseCredentials(metadata);
 
     if (
       process.env.EVENT_STORE_BACKEND === 'mongodb' ||

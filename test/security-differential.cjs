@@ -1,4 +1,4 @@
-/* eslint-disable typescript/no-require-imports, typescript/no-unsafe-member-access, typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-return, stylistic/padding-line-between-statements -- This standalone CommonJS harness is untyped. */
+/* eslint-disable typescript/no-require-imports, typescript/no-unsafe-member-access, typescript/no-unsafe-assignment, stylistic/padding-line-between-statements -- This standalone CommonJS harness is untyped. */
 'use strict';
 // SDK and gRPC diagnostic logging can include sensitive connection details.
 for (const name of ['DEBUG', 'NODE_DEBUG', 'GRPC_TRACE', 'GRPC_VERBOSITY']) {
@@ -50,6 +50,7 @@ async function probe(url, credential) {
   }
 }
 
+/** @param {string} value */
 function checkedUrl(value) {
   const fail = () => {
     throw new Error('Invalid TLS endpoint');

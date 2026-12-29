@@ -49,31 +49,37 @@ import { setupKurrentDbBackend } from './contracts/kurrentdb-backend';
         await client.appendToStream(stream, c, { streamState: 2n });
       }
 
-      let retry: (typeof a)[] = [a, b];
+      const selectRetry = (): (typeof a)[] => {
+        let retry: (typeof a)[] = [a, b];
 
-      if (scenario === 'prefix') {
-        retry = [a];
-      }
+        if (scenario === 'prefix') {
+          retry = [a];
+        }
 
-      if (scenario === 'extension') {
-        retry = [a, b, c];
-      }
+        if (scenario === 'extension') {
+          retry = [a, b, c];
+        }
 
-      if (scenario === 'second-changed-id') {
-        retry = [a, c];
-      }
+        if (scenario === 'second-changed-id') {
+          retry = [a, c];
+        }
 
-      if (scenario === 'first-changed-id') {
-        retry = [c, b];
-      }
+        if (scenario === 'first-changed-id') {
+          retry = [c, b];
+        }
 
-      if (scenario === 'changed-content') {
-        retry = [event(a.id, 100), event(b.id, 200)];
-      }
+        if (scenario === 'changed-content') {
+          retry = [event(a.id, 100), event(b.id, 200)];
+        }
 
-      if (scenario === 'duplicate-id-batch') {
-        retry = [a, a];
-      }
+        if (scenario === 'duplicate-id-batch') {
+          retry = [a, a];
+        }
+
+        return retry;
+      };
+
+      const retry = selectRetry();
 
       let outcome: unknown;
 
