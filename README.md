@@ -28,6 +28,7 @@ Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.
 - Retention rules affect stream reads immediately, but hidden records can remain visible in `$all` until scavenging runs.
 - The adapter follows the KurrentDB rule that truncation metadata alone does not scavenge a stream down to absolute emptiness.
 - MongoDB can recognize some stale numeric expected-revision retries by matching event IDs, without comparing content; this is not an exactly-once guarantee. It requires a fresh database and compatible participating writers, among other conditions that the application does not enforce. See [retry compatibility and deployment prerequisites](doc/mongodb-id-retry-compatibility.md), including how to handle unknown outcomes.
+- For experimental MongoDB full backups and isolated recovery, see the [backup and restore runbook](doc/mongodb-backup-restore-runbook.md).
 - After a terminal MongoDB notification change-stream failure, the adapter attempts bounded automatic recovery. If retries are exhausted or cleanup cannot be confirmed, notifier waiters fail until the process is restarted; resume interrupted subscriptions from a safely processed checkpoint. See [notifier recovery](doc/architecture.md#mongodb-notifier-recovery).
 
 More scavenging detail is documented in [retention and scavenging](doc/architecture.md#retention-and-scavenging).
