@@ -1,4 +1,6 @@
 import { NestFactory } from '@nestjs/core';
+import { INestMicroservice } from '@nestjs/common';
+import { ServerInterceptor } from '@grpc/grpc-js';
 import { AppModule } from './app.module';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { existsSync } from 'node:fs';
@@ -154,6 +156,21 @@ async function bootstrap() {
     }
   }
 
+  await startServerRuntime({
+    createApp: (options) =>
+      NestFactory.createMicroservice<MicroserviceOptions>(AppModule, options),
+    channelOptions: internalGrpcChannelOptions(false),
+  });
+}
+
+// Explicit dependency injection for separate programs; the deployed entrypoint
+// above always supplies production options after its unconditional preflight.
+export async function startServerRuntime(options: {
+  createApp: (options: MicroserviceOptions) => Promise<INestMicroservice>;
+  channelOptions: { interceptors?: ServerInterceptor[] };
+  configureApp?: (app: INestMicroservice) => void;
+  proxyPolicy?: 'experimental-fail-closed';
+}) {
   parseProxyMaxConnections(process.env.PROXY_MAX_CONNECTIONS);
   parseProxyPrefaceTimeout(process.env.PROXY_PREFACE_TIMEOUT_MS);
   const maxReceiveMessageLength = parseGrpcReceiveLimit(
@@ -169,43 +186,37 @@ async function bootstrap() {
     requireLoopbackUpstream(internalGrpcUrl);
   }
 
-  const app = await NestFactory.createMicroservice<MicroserviceOptions>(
-    AppModule,
-    {
-      transport: Transport.GRPC,
-      options: {
-        maxReceiveMessageLength,
-        channelOptions: internalGrpcChannelOptions(
-          process.env.EXPERIMENTAL_READ_AUTH === 'true' &&
-            process.env.EXPERIMENTAL_WRITE_AUTH === 'true' &&
-            process.env.EXPERIMENTAL_USER_MANAGEMENT === 'true',
-        ),
-        url: internalGrpcUrl,
-        package: [
-          'event_store.client.gossip',
-          'event_store.client.monitoring',
-          'event_store.client.operations',
-          'event_store.client.persistent_subscriptions',
-          'event_store.client.streams',
-          'event_store.client.server_features',
-          'event_store.client.users',
-        ],
-        protoPath: [
-          join(protoDir, 'gossip.proto'),
-          join(protoDir, 'monitoring.proto'),
-          join(protoDir, 'operations.proto'),
-          join(protoDir, 'persistent.proto'),
-          join(protoDir, 'streams.proto'),
-          join(protoDir, 'serverfeatures.proto'),
-          join(protoDir, 'users.proto'),
-        ],
-        loader: {
-          includeDirs: [protoDir],
-        },
+  const app = await options.createApp({
+    transport: Transport.GRPC,
+    options: {
+      maxReceiveMessageLength,
+      channelOptions: options.channelOptions,
+      url: internalGrpcUrl,
+      package: [
+        'event_store.client.gossip',
+        'event_store.client.monitoring',
+        'event_store.client.operations',
+        'event_store.client.persistent_subscriptions',
+        'event_store.client.streams',
+        'event_store.client.server_features',
+        'event_store.client.users',
+      ],
+      protoPath: [
+        join(protoDir, 'gossip.proto'),
+        join(protoDir, 'monitoring.proto'),
+        join(protoDir, 'operations.proto'),
+        join(protoDir, 'persistent.proto'),
+        join(protoDir, 'streams.proto'),
+        join(protoDir, 'serverfeatures.proto'),
+        join(protoDir, 'users.proto'),
+      ],
+      loader: {
+        includeDirs: [protoDir],
       },
     },
-  );
+  });
 
+  options.configureApp?.(app);
   await app.listen();
 
   const stats = app.get(AdapterStatsService);
@@ -214,9 +225,10 @@ async function bootstrap() {
     internalGrpcUrl,
     stats,
     tls,
+    options.proxyPolicy,
   );
 
-  registerProxyShutdown(proxyServer, app);
+  const unregisterShutdown = registerProxyShutdown(proxyServer, app);
   const proxyAddress = proxyServer.address() as AddressInfo;
 
   appLogger.info(
@@ -228,6 +240,8 @@ async function bootstrap() {
     },
     'Probe proxy listening',
   );
+
+  return { app, proxyServer, unregisterShutdown };
 }
 
 if (require.main === module) {
