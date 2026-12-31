@@ -1,8 +1,8 @@
-# kurrentdb-adapter
+# Event Store Adapter
 
-`kurrentdb-adapter` is a gRPC adapter backed by PostgreSQL by default, with an experimental MongoDB backend, for the KurrentDB/EventStore `Streams` API.
+Event Store Adapter, currently in the `kurrentdb-adapter` repository, provides event storage backed by PostgreSQL by default, with an experimental MongoDB backend.
 
-It is intended for users who want to point the official KurrentDB client at this service and work with a compatible subset of stream operations without running a full KurrentDB node.
+Its current interface implements a compatible subset of the KurrentDB/EventStore `Streams` gRPC API, so users can connect the official KurrentDB client without running a full KurrentDB node. A separate HTTP-based interface is planned alongside gRPC; it is not implemented yet.
 
 Read the [arc42 architecture overview](doc/architecture.md) for the request flow, MongoDB global ordering, and design trade-offs.
 

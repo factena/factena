@@ -1,9 +1,9 @@
 ---
 sidebar_position: 4
-title: Compatibility and retention
+title: gRPC compatibility and retention
 ---
 
-# Compatibility and retention
+# gRPC compatibility and retention
 
 The adapter supports a subset of the Streams API through the official KurrentDB client. Filtering is supported for `$all` reads and subscriptions, but not for named streams. Backwards subscriptions are not supported.
 

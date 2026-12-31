@@ -21,3 +21,5 @@ npm run stop -- dev
 ```
 
 For standalone deployment, `npm start` deploys the PostgreSQL adapter to Kubernetes; it does not start a local-only process. Consult the deployment guide in the repository before deploying images or changing cluster settings.
+
+Next, review the [security requirements](security.md) and connect a [gRPC client](clients.md).

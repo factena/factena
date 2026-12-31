@@ -3,8 +3,8 @@ const repository = process.env.GITHUB_REPOSITORY || 'mziegle/kurrentdb-adapter';
 const [organizationName, projectName] = repository.split('/');
 
 module.exports = {
-  title: 'KurrentDB Adapter',
-  tagline: 'A partial KurrentDB Streams adapter',
+  title: 'Event Store Adapter',
+  tagline: 'Event storage with an extensible interface',
   url: `https://${organizationName}.github.io`,
   baseUrl: process.env.DOCS_BASE_URL || `/${projectName}/`,
   organizationName,
@@ -19,12 +19,12 @@ module.exports = {
   ],
   themeConfig: {
     navbar: {
-      title: 'KurrentDB Adapter',
+      title: 'Event Store Adapter',
       items: [
         { type: 'docSidebar', sidebarId: 'docs', label: 'Documentation', position: 'left' },
         { href: `https://github.com/${repository}`, label: 'GitHub', position: 'right' },
       ],
     },
-    footer: { style: 'dark', copyright: 'KurrentDB Adapter contributors' },
+    footer: { style: 'dark', copyright: 'Event Store Adapter contributors' },
   },
 };

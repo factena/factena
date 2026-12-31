@@ -11,6 +11,8 @@ The public listener defaults to `0.0.0.0:2113`. The internal gRPC listener defau
 
 Set both `GRPC_TLS_CERT_FILE` and `GRPC_TLS_KEY_FILE` to enable TLS on the public listener. TLS does not add client authentication or authorization. Restrict access and use an authenticated gateway if needed.
 
+See [Security](security.md) for listener and deployment precautions.
+
 MongoDB is experimental, opt-in and not production-ready. Its deployment prerequisites, unsafe options and restrictions are documented in the repository's architecture guide. Do not treat it as a drop-in production backend.
 
 The repository README describes additional settings, message limits, TLS requirements and operational constraints.
