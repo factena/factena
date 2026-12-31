@@ -8,6 +8,11 @@ Read the [arc42 architecture overview](doc/architecture.md) for the request flow
 
 Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+The documentation website lives in [website](website). To preview it locally,
+run `npm ci --prefix website` followed by `npm --prefix website start`. The
+GitHub Pages workflow builds it on pushes to `master`; configure the repository's
+Pages source as GitHub Actions before the first deployment.
+
 ## What It Supports
 
 - `Append`

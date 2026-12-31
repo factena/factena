@@ -65,6 +65,8 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 **/node_modules/
 **/dist/
 /lab-results/
+/website/.docusaurus/
+/website/build/
 
 # Installed external agent skills
 /.agents/skills/
