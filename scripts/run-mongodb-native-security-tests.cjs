@@ -20,6 +20,7 @@ const result = spawnSync(process.execPath, [
   'test/mongodb/mongodb-native-append-acl-race.grpc.test.ts',
   'test/mongodb/mongodb-native-append-closed-reads.grpc.test.ts',
   'test/mongodb/mongodb-native-batch-authorization.grpc.test.ts',
+  'test/mongodb/mongodb-native-delete-auth.grpc.test.ts',
   'test/mongodb/mongodb-native-identity.grpc.test.ts',
   'test/mongodb/mongodb-native-identity-primary.grpc.test.ts',
 ], { env, stdio: 'inherit' });

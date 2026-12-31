@@ -3,7 +3,7 @@ import {
   rejectUnsupportedSecureMutation,
 } from './mongodb-delete-authorization';
 import { mongoBatchAppend } from './mongodb-batch-append';
-import { matchesExpectedStreamState } from './mongodb-append-expectation';
+import { checkDeleteExpectedState } from './mongodb-delete-expectation';
 import { appendInTransaction } from './mongodb-append-transaction';
 import { Metadata, status } from '@grpc/grpc-js';
 import { RpcException } from '@nestjs/microservices';
@@ -501,10 +501,11 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<DeleteResp> {
-    this.denyNativeOperation();
+    if (!this.#nativeWrite) {
+      rejectUnsupportedSecureMutation();
+    }
 
-    rejectUnsupportedSecureMutation();
-    const secured = mongoTestWriteAuthEnabled();
+    const secured = !!this.#nativeWrite || mongoTestWriteAuthEnabled();
 
     if (cleanup) {
       cleanup.cleanup = 'complete';
@@ -526,8 +527,15 @@ export class MongoEventStoreService
       this.admission ? requestSize(request, 16 * 1024 * 1024, true) : 0,
       context,
       async (cleanup) => {
-        const client = this.infrastructure.getClient();
-        const db = client.db(this.infrastructure.getDatabaseName());
+        if (this.#nativeWrite) {
+          validateNativeComposition(this.#nativeWrite, this.infrastructure);
+        }
+
+        const client =
+          this.#nativeWrite?.client ?? this.infrastructure.getClient();
+        const db = client.db(
+          this.#nativeWrite?.database ?? this.infrastructure.getDatabaseName(),
+        );
         const session = client.startSession();
 
         if (cleanup) {
@@ -544,6 +552,7 @@ export class MongoEventStoreService
                 streamName,
                 secured,
                 context,
+                this.#nativeWrite?.principal,
               );
               const fence = await db
                 .collection('counters')
@@ -558,26 +567,12 @@ export class MongoEventStoreService
                 .collection('streams')
                 .findOne({ _id: streamName } as Document, { session });
 
-              if (state?.tombstoned) {
-                throw new StreamDeletedServiceError(streamName);
-              }
-
-              const current =
-                state?.revision === undefined || state.deleted
-                  ? null
-                  : safeInteger(state.revision);
-              const expected =
-                options.revision === undefined
-                  ? undefined
-                  : toNumber(options.revision);
-
-              if (!matchesExpectedStreamState(options, current, expected)) {
-                throw this.protocol.createWrongExpectedVersionError(
-                  streamName,
-                  expected,
-                  current,
-                );
-              }
+              const current = checkDeleteExpectedState(
+                options,
+                state,
+                streamName,
+                this.protocol,
+              );
 
               if (current === null) {
                 return { noPosition: {} };
@@ -609,7 +604,12 @@ export class MongoEventStoreService
                 },
               };
             },
-            secured ? { readConcern: { level: 'snapshot' } } : undefined,
+            secured
+              ? {
+                  readConcern: { level: 'snapshot' },
+                  readPreference: 'primary',
+                }
+              : undefined,
           );
         } finally {
           await endOrdinarySession(session, cleanup);
@@ -624,10 +624,11 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<TombstoneResp> {
-    this.denyNativeOperation();
+    if (!this.#nativeWrite) {
+      rejectUnsupportedSecureMutation();
+    }
 
-    rejectUnsupportedSecureMutation();
-    const secured = mongoTestWriteAuthEnabled();
+    const secured = !!this.#nativeWrite || mongoTestWriteAuthEnabled();
 
     if (cleanup) {
       cleanup.cleanup = 'complete';
@@ -649,8 +650,15 @@ export class MongoEventStoreService
       this.admission ? requestSize(request, 16 * 1024 * 1024, true) : 0,
       context,
       async (cleanup) => {
-        const client = this.infrastructure.getClient();
-        const db = client.db(this.infrastructure.getDatabaseName());
+        if (this.#nativeWrite) {
+          validateNativeComposition(this.#nativeWrite, this.infrastructure);
+        }
+
+        const client =
+          this.#nativeWrite?.client ?? this.infrastructure.getClient();
+        const db = client.db(
+          this.#nativeWrite?.database ?? this.infrastructure.getDatabaseName(),
+        );
         const session = client.startSession();
 
         if (cleanup) {
@@ -667,6 +675,7 @@ export class MongoEventStoreService
                 streamName,
                 secured,
                 context,
+                this.#nativeWrite?.principal,
               );
               const counter = await db
                 .collection('counters')
@@ -679,26 +688,12 @@ export class MongoEventStoreService
                 .collection('streams')
                 .findOne({ _id: streamName } as Document, { session });
 
-              if (state?.tombstoned) {
-                throw new StreamDeletedServiceError(streamName);
-              }
-
-              const current =
-                state?.revision === undefined || state.deleted
-                  ? null
-                  : safeInteger(state.revision);
-              const expected =
-                options.revision === undefined
-                  ? undefined
-                  : toNumber(options.revision);
-
-              if (!matchesExpectedStreamState(options, current, expected)) {
-                throw this.protocol.createWrongExpectedVersionError(
-                  streamName,
-                  expected,
-                  current,
-                );
-              }
+              checkDeleteExpectedState(
+                options,
+                state,
+                streamName,
+                this.protocol,
+              );
 
               const revision = safeInteger(
                 (state?.revision === undefined
@@ -739,7 +734,12 @@ export class MongoEventStoreService
                 },
               };
             },
-            secured ? { readConcern: { level: 'snapshot' } } : undefined,
+            secured
+              ? {
+                  readConcern: { level: 'snapshot' },
+                  readPreference: 'primary',
+                }
+              : undefined,
           );
         } finally {
           await endOrdinarySession(session, cleanup);

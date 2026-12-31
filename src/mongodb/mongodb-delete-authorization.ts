@@ -5,6 +5,7 @@ import { GrpcStatusError } from '../event-store/event-store.errors';
 import { WriteRequestContext } from '../event-store/event-store-backend';
 import { mongoTestWriteAuthEnabled } from './mongodb-test-write-auth';
 import { authorizeMongoAppend } from './mongodb-write-authorization';
+import { MongoPrincipalService } from './mongodb-principal.service';
 
 export function rejectUnsupportedSecureMutation(): void {
   if (
@@ -28,6 +29,7 @@ export async function authorizeDeleteInTransaction(
   streamName: string,
   secured: boolean,
   context?: WriteRequestContext,
+  nativePrincipal?: MongoPrincipalService,
 ): Promise<void> {
   if (!secured) {
     rejectUnsupportedSecureMutation();
@@ -35,7 +37,7 @@ export async function authorizeDeleteInTransaction(
     return;
   }
 
-  if (!mongoTestWriteAuthEnabled()) {
+  if (!nativePrincipal && !mongoTestWriteAuthEnabled()) {
     throw new GrpcStatusError(
       'Mongo mutation not authorized',
       status.PERMISSION_DENIED,
@@ -49,7 +51,18 @@ export async function authorizeDeleteInTransaction(
     streamName,
     context?.authorizationMetadata,
     'delete',
+    nativePrincipal,
   );
+
+  // Deleting settings makes every later authorization fail closed, including
+  // attempts to recreate it. Native secured lifecycle operations cannot recover.
+  if (nativePrincipal && streamName === '$settings') {
+    throw new GrpcStatusError(
+      'Mongo mutation not authorized',
+      status.PERMISSION_DENIED,
+    );
+  }
+
   await db
     .collection('authorization_global_fence')
     .updateOne(
