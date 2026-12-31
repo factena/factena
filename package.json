@@ -17,7 +17,7 @@
     "lab": "npm --prefix cli run dev -- lab",
     "test": "node scripts/run-e2e.js",
     "posttest": "npm run test:mongodb-node",
-    "test:mongodb-node": "node --test -r ts-node/register test/mongodb/mongodb-counter-overflow.node-test.ts test/mongodb/mongodb-retry-physical-scavenge-20261227.test.ts test/mongodb/mongodb-disable-append.grpc.test.ts test/mongodb/append-only-security-gateway-config.node-test.ts test/mongodb/append-only-security-gateway.test.ts test/mongodb/public-bootstrap-security.test.ts",
+    "test:mongodb-node": "node --test scripts/test-mongodb-bootstrap.cjs && node --test -r ts-node/register test/mongodb/mongodb-counter-overflow.node-test.ts test/mongodb/mongodb-retry-physical-scavenge-20261227.test.ts test/mongodb/mongodb-disable-append.grpc.test.ts test/mongodb/mongodb-acl-append-revocation-race.grpc.test.ts test/mongodb/append-only-security-gateway-config.node-test.ts test/mongodb/append-only-security-gateway.test.ts test/mongodb/public-bootstrap-security.test.ts && node scripts/run-mongodb-native-security-tests.cjs",
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.cjs",
     "unittest": "npm --prefix cli test && jest --runInBand",

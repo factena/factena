@@ -2,13 +2,26 @@ import { Db, MongoClient, MongoServerError } from 'mongodb';
 
 /** Connection and index initialization for the future MongoDB event store. */
 export class MongoInfrastructureService {
-  private readonly client: MongoClient;
+  readonly #brand = true;
+  readonly #client: MongoClient;
+  readonly #databaseName: string;
   private subscriptionClient?: MongoClient;
+
+  static isConcrete(value: unknown): value is MongoInfrastructureService {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      #brand in value &&
+      value.#brand &&
+      Object.getPrototypeOf(value) === MongoInfrastructureService.prototype
+    );
+  }
 
   constructor(
     private readonly uri: string,
-    private readonly databaseName: string,
+    databaseName: string,
   ) {
+    this.#databaseName = databaseName;
     // A numeric or tagged policy may be stronger than majority. Refuse to
     // silently replace one with a weaker or incomparable policy.
     const requested = new MongoClient(uri).options.writeConcern?.w;
@@ -24,16 +37,18 @@ export class MongoInfrastructureService {
       );
     }
 
-    this.client = new MongoClient(uri, {
+    this.#client = new MongoClient(uri, {
       writeConcern: { w: 'majority', j: true },
     });
   }
 
-  async connect(): Promise<void> {
+  async connect(
+    options: { closeOnFailure: boolean } = { closeOnFailure: true },
+  ): Promise<void> {
     try {
-      await this.client.connect();
-      const events = this.client
-        .db(this.databaseName)
+      await this.#client.connect();
+      const events = this.#client
+        .db(this.#databaseName)
         .collection('stream_events');
 
       await events.createIndex(
@@ -61,17 +76,20 @@ export class MongoInfrastructureService {
         }
       }
     } catch (error) {
-      await this.client.close();
+      if (options.closeOnFailure) {
+        await this.#client.close();
+      }
+
       throw error;
     }
   }
 
   getClient(): MongoClient {
-    return this.client;
+    return this.#client;
   }
 
   getDatabaseName(): string {
-    return this.databaseName;
+    return this.#databaseName;
   }
 
   getSubscriptionDatabase(): Db {
@@ -87,12 +105,12 @@ export class MongoInfrastructureService {
       waitQueueTimeoutMS: 5000,
     });
 
-    return this.subscriptionClient.db(this.databaseName);
+    return this.subscriptionClient.db(this.#databaseName);
   }
 
   async close(): Promise<void> {
     await this.closeSubscriptionClient();
-    await this.client.close();
+    await this.#client.close();
   }
 
   async closeSubscriptionClient(): Promise<void> {

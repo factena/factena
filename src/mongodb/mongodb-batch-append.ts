@@ -13,6 +13,18 @@ import {
 import { PostgresProtocolService } from '../postgres/postgres-protocol.service';
 import { GroupDispatchError } from './group-dispatcher';
 
+function requireNativeBatchCredentials(
+  native: boolean,
+  context: WriteRequestContext | undefined,
+): void {
+  if (native && !context?.authorizationMetadata?.get('authorization').length) {
+    throw new GrpcStatusError(
+      'Authentication required',
+      status.UNAUTHENTICATED,
+    );
+  }
+}
+
 export async function mongoBatchAppend(
   requests: BatchAppendReq[],
   context: WriteRequestContext | undefined,
@@ -21,7 +33,10 @@ export async function mongoBatchAppend(
     context?: WriteRequestContext,
   ) => Promise<AppendResp>,
   protocol: PostgresProtocolService,
+  native: boolean,
 ): Promise<BatchAppendResp> {
+  requireNativeBatchCredentials(native, context);
+
   const first = requests[0];
   const options = requests.find((request) => request.options)?.options;
 

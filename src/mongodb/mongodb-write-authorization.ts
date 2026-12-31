@@ -14,6 +14,7 @@ export async function authorizeMongoAppend(
   streamName: string,
   metadata?: Metadata,
   operation: 'append' | 'delete' = 'append',
+  nativePrincipal?: MongoPrincipalService,
 ): Promise<void> {
   const denied = () => {
     const trailers = new Metadata();
@@ -31,14 +32,6 @@ export async function authorizeMongoAppend(
   const meta = streamName.startsWith('$$');
   const stream = meta ? streamName.slice(2) : streamName;
 
-  if (
-    !stream ||
-    (stream.startsWith('$') && stream !== '$settings') ||
-    (meta && stream.startsWith('$'))
-  ) {
-    throw denied();
-  }
-
   if (!metadata?.get('authorization').length) {
     throw denied();
   }
@@ -48,9 +41,8 @@ export async function authorizeMongoAppend(
   >;
 
   try {
-    principal = await new MongoPrincipalService(
-      client,
-      db.databaseName,
+    principal = await (
+      nativePrincipal ?? new MongoPrincipalService(client, db.databaseName)
     ).authenticateWithSession(metadata, session);
   } catch (error) {
     if (error instanceof RpcException) {
@@ -66,6 +58,14 @@ export async function authorizeMongoAppend(
     }
 
     throw error;
+  }
+
+  if (
+    !stream ||
+    (stream.startsWith('$') && stream !== '$settings') ||
+    (meta && stream.startsWith('$'))
+  ) {
+    throw denied();
   }
 
   const state = async (name: string): Promise<Record<string, unknown>> => {

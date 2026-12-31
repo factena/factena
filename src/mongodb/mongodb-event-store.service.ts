@@ -10,6 +10,9 @@ import { RpcException } from '@nestjs/microservices';
 import { MongoPrincipalService } from './mongodb-principal.service';
 import { mongoTestWriteAuthEnabled } from './mongodb-test-write-auth';
 import { authorizeMongoAppend } from './mongodb-write-authorization';
+import { MongoNativeWrite } from './mongodb-native-write';
+import { validateNativeComposition } from './mongodb-native-composition';
+import { MongoInfrastructureService } from './mongodb-infrastructure.service';
 import { GrpcStatusError } from '../event-store/event-store.errors';
 import { evaluateAcl } from '../security/acl';
 import { Binary, ClientSession, Db, Document } from 'mongodb';
@@ -55,28 +58,33 @@ import {
 } from './mongodb-values';
 
 import { authenticatedReadStream } from './mongodb-authenticated-read-stream';
-
-function isGroupAppendEligible(
-  secured: boolean,
-  streamName: string,
-  options: NonNullable<AppendReq['options']>,
-  count: number,
-): boolean {
-  return (
-    !secured &&
-    !streamName.startsWith('$') &&
-    options.any !== undefined &&
-    options.revision === undefined &&
-    options.noStream === undefined &&
-    options.streamExists === undefined &&
-    count === 1
-  );
-}
+import {
+  isGroupAppendEligible,
+  requestedWriteAuthorization,
+} from './mongodb-append-admission-policy';
 
 export class MongoEventStoreService
   extends MongoEventStoreLifecycle
   implements EventStoreBackend
 {
+  readonly #nativeWrite?: MongoNativeWrite;
+
+  constructor(
+    nativeWrite?: MongoNativeWrite,
+    infrastructure?: MongoInfrastructureService,
+  ) {
+    super(validateNativeComposition(nativeWrite, infrastructure));
+    this.#nativeWrite = nativeWrite;
+  }
+
+  override onModuleInit(): Promise<void> {
+    if (this.#nativeWrite) {
+      validateNativeComposition(this.#nativeWrite, this.infrastructure);
+    }
+
+    return super.onModuleInit();
+  }
+
   private readonly protocol = new PostgresProtocolService();
   private readonly reader = new MongoEventStoreReader(
     this.infrastructure,
@@ -88,7 +96,18 @@ export class MongoEventStoreService
   );
 
   read(request: ReadReq): Promise<ReadResp[]> {
+    this.denyNativeOperation();
+
     return this.reader.read(request);
+  }
+
+  private denyNativeOperation(): void {
+    if (this.#nativeWrite) {
+      throw new GrpcStatusError(
+        'Native operation unavailable',
+        status.PERMISSION_DENIED,
+      );
+    }
   }
 
   /** Isolated experimental entry point; not wired to the public RPC server. */
@@ -96,6 +115,13 @@ export class MongoEventStoreService
     request: ReadReq,
     metadata: Metadata,
   ): Promise<ReadResp[]> {
+    if (this.#nativeWrite) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Read not authorized',
+      });
+    }
+
     const denied = () =>
       new RpcException({
         code: status.PERMISSION_DENIED,
@@ -237,6 +263,8 @@ export class MongoEventStoreService
     request: ReadReq,
     isCancelled: () => boolean,
   ): AsyncGenerator<ReadResp> {
+    this.denyNativeOperation();
+
     return this.reader.subscribeToStream(request, isCancelled);
   }
 
@@ -245,15 +273,9 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<AppendResp> {
-    const secured = mongoTestWriteAuthEnabled();
+    const secured = !!this.#nativeWrite || mongoTestWriteAuthEnabled();
 
-    if (
-      ((process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
-        process.env.MONGODB_TEST_WRITE_AUTH !== 'false') ||
-        (process.env.EXPERIMENTAL_WRITE_AUTH !== undefined &&
-          process.env.EXPERIMENTAL_WRITE_AUTH !== 'false')) &&
-      !secured
-    ) {
+    if (requestedWriteAuthorization() && !secured) {
       throw new GrpcStatusError(
         'Mongo append authorization unavailable',
         status.PERMISSION_DENIED,
@@ -283,7 +305,6 @@ export class MongoEventStoreService
       this.groupDispatcher &&
       isGroupAppendEligible(secured, streamName, options, events.length)
     ) {
-      // Group cleanup is governed by its own ownership protocol.
       if (cleanup) {
         cleanup.cleanup = 'unconfirmed';
       }
@@ -318,8 +339,15 @@ export class MongoEventStoreService
       this.admission ? requestSize(messages, 16 * 1024 * 1024, true) : 0,
       context,
       async (cleanup) => {
-        const client = this.infrastructure.getClient();
-        const db = client.db(this.infrastructure.getDatabaseName());
+        if (this.#nativeWrite) {
+          validateNativeComposition(this.#nativeWrite, this.infrastructure);
+        }
+
+        const client =
+          this.#nativeWrite?.client ?? this.infrastructure.getClient();
+        const database =
+          this.#nativeWrite?.database ?? this.infrastructure.getDatabaseName();
+        const db = client.db(database);
         const session = client.startSession();
 
         if (cleanup) {
@@ -330,7 +358,7 @@ export class MongoEventStoreService
           const result = await session.withTransaction(
             async () => {
               if (secured) {
-                if (!mongoTestWriteAuthEnabled()) {
+                if (!this.#nativeWrite && !mongoTestWriteAuthEnabled()) {
                   throw new GrpcStatusError(
                     'Mongo append authorization unavailable',
                     status.PERMISSION_DENIED,
@@ -343,6 +371,8 @@ export class MongoEventStoreService
                   session,
                   streamName,
                   context?.authorizationMetadata,
+                  'append',
+                  this.#nativeWrite?.principal,
                 );
               }
 
@@ -372,7 +402,6 @@ export class MongoEventStoreService
     );
   }
 
-  /** The only isolated member error occurs before event writes. */
   protected async appendGroupMember(
     session: ClientSession,
     db: Db,
@@ -415,6 +444,8 @@ export class MongoEventStoreService
   }
 
   async getStatsSnapshot(): Promise<EventStoreStatsSnapshot> {
+    this.denyNativeOperation();
+
     return this.trackRead(async () => {
       const db = this.infrastructure
         .getClient()
@@ -461,6 +492,7 @@ export class MongoEventStoreService
       context,
       (messages, writeContext) => this.append(messages, writeContext),
       this.protocol,
+      !!this.#nativeWrite,
     );
   }
 
@@ -469,6 +501,8 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<DeleteResp> {
+    this.denyNativeOperation();
+
     rejectUnsupportedSecureMutation();
     const secured = mongoTestWriteAuthEnabled();
 
@@ -590,6 +624,8 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<TombstoneResp> {
+    this.denyNativeOperation();
+
     rejectUnsupportedSecureMutation();
     const secured = mongoTestWriteAuthEnabled();
 
@@ -714,6 +750,8 @@ export class MongoEventStoreService
   }
 
   startScavenge(): ScavengeResp {
+    this.denyNativeOperation();
+
     if (this.shuttingDown) {
       throw new GroupDispatchError('closed');
     }
@@ -745,6 +783,7 @@ export class MongoEventStoreService
   }
 
   stopScavenge(request: StopScavengeReq): ScavengeResp {
+    this.denyNativeOperation();
     const scavengeId = request.options?.scavengeId ?? '';
     const state = this.scavenges.get(scavengeId);
 

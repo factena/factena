@@ -1,6 +1,6 @@
 import { Metadata, status } from '@grpc/grpc-js';
 import { RpcException } from '@nestjs/microservices';
-import { Binary, ClientSession, MongoClient } from 'mongodb';
+import { Binary, ClientSession, MongoClient, MongoError } from 'mongodb';
 import { PoolClient } from 'pg';
 import { timingSafeEqual } from 'node:crypto';
 import { derivePrincipalHash } from '../security/scrypt-pool';
@@ -16,11 +16,7 @@ export class DisabledMongoPrincipalError extends RpcException {
   }
 }
 
-function asBuffer(value: unknown): Buffer | undefined {
-  if (Buffer.isBuffer(value)) {
-    return value;
-  }
-
+export function asBuffer(value: unknown): Buffer | undefined {
   if (value instanceof Binary && value.sub_type === Binary.SUBTYPE_DEFAULT) {
     return Buffer.from(value.value());
   }
@@ -162,7 +158,10 @@ export class MongoPrincipalService implements PrincipalService {
         groups: unknown;
       }>('adapter_auth_users');
       const user = await readOne(() =>
-        users.findOne({ _id: login }, { session }),
+        users.findOne(
+          { _id: login },
+          { session, promoteBuffers: false, readPreference: 'primary' },
+        ),
       );
       const salt = asBuffer(user?.password_salt);
       const passwordHash = asBuffer(user?.password_hash);
@@ -200,7 +199,10 @@ export class MongoPrincipalService implements PrincipalService {
       }
 
       const current = await readOne(() =>
-        users.findOne({ _id: login }, { session }),
+        users.findOne(
+          { _id: login },
+          { session, promoteBuffers: false, readPreference: 'primary' },
+        ),
       );
 
       ensureCurrentPrincipal(current, salt, passwordHash, groups);
@@ -210,6 +212,14 @@ export class MongoPrincipalService implements PrincipalService {
         groups: Object.freeze([...user.groups] as string[]),
       });
     } catch (error) {
+      if (
+        session &&
+        error instanceof MongoError &&
+        error.hasErrorLabel('TransientTransactionError')
+      ) {
+        throw error;
+      }
+
       if (error instanceof RpcException) {
         throw error;
       }

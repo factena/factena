@@ -4,38 +4,45 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { deriveUserHash } from '../security/user-password';
 import { MongoClient, MongoServerError } from 'mongodb';
 import {
+  asBuffer,
   DisabledMongoPrincipalError,
   MongoPrincipalService,
 } from './mongodb-principal.service';
-import { MongoSecurityState } from './mongodb-security-state';
+import { touchMongoAuthorizationFence } from './mongodb-security-state';
 import { DetailsResp } from '../interfaces/users';
+import { assertUsableCredential } from './mongodb-user-credential-bounds';
 
-/** Isolated test-mode user mutations; never a public security boundary. */
-export class MongoUsersService {
-  private readonly client: MongoClient;
+/** Internal transactional lifecycle; the caller owns the Mongo client. */
+export class MongoUsersCore {
   private readonly principal: MongoPrincipalService;
-  private readonly state: MongoSecurityState;
 
   constructor(
-    uri: string,
+    private readonly client: MongoClient,
     private readonly database: string,
   ) {
-    if (
-      process.env.NODE_ENV !== 'test' ||
-      process.env.MONGODB_TEST_USER_MANAGEMENT !== 'true' ||
-      process.env.MONGODB_TEST_WRITE_AUTH !== 'true' ||
-      process.env.MONGODB_TEST_WRITE_FENCE !== 'true' ||
-      process.env.EXPERIMENTAL_WRITE_AUTH !== 'true'
-    ) {
-      throw new Error('Unsafe Mongo user management configuration');
-    }
+    this.principal = new MongoPrincipalService(client, database);
+  }
 
-    this.client = new MongoClient(uri, {
-      readPreference: 'primary',
-      promoteBuffers: true,
-    });
-    this.principal = new MongoPrincipalService(this.client, database);
-    this.state = new MongoSecurityState(this.client, database);
+  private async authorizeAdmin(metadata: Metadata | undefined): Promise<void> {
+    try {
+      const actor = await this.principal.authenticate(metadata);
+
+      if (!actor.groups.includes('$admins')) {
+        throw new RpcException({
+          code: status.PERMISSION_DENIED,
+          message: 'Administrator required',
+        });
+      }
+    } catch (error) {
+      if (error instanceof DisabledMongoPrincipalError) {
+        throw new RpcException({
+          code: status.PERMISSION_DENIED,
+          message: 'Administrator required',
+        });
+      }
+
+      throw error;
+    }
   }
 
   private async mutate(
@@ -60,10 +67,18 @@ export class MongoUsersService {
             });
           }
 
-          await this.state.touchAuthorizationFence(session);
+          await touchMongoAuthorizationFence(
+            this.client,
+            this.database,
+            session,
+          );
           await operation(session);
         },
-        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
       );
     } catch (error) {
       if (error instanceof DisabledMongoPrincipalError) {
@@ -102,6 +117,8 @@ export class MongoUsersService {
       groups: string[];
     },
   ): Promise<void> {
+    assertUsableCredential(options.loginName, options.password);
+    await this.authorizeAdmin(metadata);
     const salt = randomBytes(16);
     const hash = await deriveUserHash(options.password, salt);
 
@@ -116,17 +133,16 @@ export class MongoUsersService {
       }>('adapter_auth_users');
       const existing = await users.findOne(
         { _id: options.loginName },
-        { session },
+        { session, promoteBuffers: false },
       );
 
       if (existing) {
+        const existingSalt = asBuffer(existing.password_salt);
+        const existingHash = asBuffer(existing.password_hash);
         const valid =
-          Buffer.isBuffer(existing.password_salt) &&
-          existing.password_salt.length === 16 &&
-          Buffer.isBuffer(existing.password_hash) &&
-          existing.password_hash.length === 64;
+          existingSalt?.length === 16 && existingHash?.length === 64;
         const candidate = valid
-          ? await deriveUserHash(options.password, existing.password_salt)
+          ? await deriveUserHash(options.password, existingSalt)
           : undefined;
 
         if (
@@ -136,7 +152,8 @@ export class MongoUsersService {
           existing.groups.length === options.groups.length &&
           existing.groups.every((group, i) => group === options.groups[i]) &&
           candidate &&
-          timingSafeEqual(candidate, existing.password_hash)
+          existingHash &&
+          timingSafeEqual(candidate, existingHash)
         ) {
           return;
         }
@@ -199,6 +216,13 @@ export class MongoUsersService {
     metadata: Metadata | undefined,
     login: string,
   ): Promise<DetailsResp[]> {
+    if ((metadata?.get('authorization') ?? []).length === 0) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Authentication required',
+      });
+    }
+
     const session = this.client.startSession();
 
     try {
@@ -207,7 +231,17 @@ export class MongoUsersService {
       await session.withTransaction(
         async () => {
           await this.principal.authenticateWithSession(metadata, session);
-          const users = await this.client
+          const configured = process.env.MONGODB_NATIVE_USERS_DETAILS_LIMIT;
+          const limit = configured === undefined ? 1000 : Number(configured);
+
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) {
+            throw new RpcException({
+              code: status.UNAVAILABLE,
+              message: 'User details configuration unavailable',
+            });
+          }
+
+          const users = this.client
             .db(this.database)
             .collection<{
               _id: string;
@@ -227,16 +261,14 @@ export class MongoUsersService {
               },
             })
             .sort({ _id: 1 })
-            .toArray();
+            .limit(limit + 1)
+            .batchSize(1)
+            .maxTimeMS(5000);
 
-          if (login && users.length === 0) {
-            throw new RpcException({
-              code: status.NOT_FOUND,
-              message: 'User not found',
-            });
-          }
+          const collected: typeof output = [];
+          let bytes = 0;
 
-          output = users.map((user) => {
+          for await (const user of users) {
             if (
               typeof user._id !== 'string' ||
               typeof user.full_name !== 'string' ||
@@ -249,7 +281,7 @@ export class MongoUsersService {
               throw new Error('Invalid user record');
             }
 
-            return {
+            const row = {
               userDetails: {
                 loginName: user._id,
                 fullName: user.full_name,
@@ -262,9 +294,33 @@ export class MongoUsersService {
                 },
               },
             };
-          });
+
+            bytes += Buffer.byteLength(JSON.stringify(row));
+
+            if (collected.length >= limit || bytes > 1024 * 1024) {
+              throw new RpcException({
+                code: status.RESOURCE_EXHAUSTED,
+                message: 'User details result exceeds limit',
+              });
+            }
+
+            collected.push(row);
+          }
+
+          if (login && collected.length === 0) {
+            throw new RpcException({
+              code: status.NOT_FOUND,
+              message: 'User not found',
+            });
+          }
+
+          output = collected;
         },
-        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
       );
 
       return output;
@@ -288,6 +344,8 @@ export class MongoUsersService {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> {
+    assertUsableCredential(login, currentPassword);
+    assertUsableCredential(login, newPassword);
     await this.mutate(
       metadata,
       async (session) => {
@@ -296,17 +354,22 @@ export class MongoUsersService {
           password_salt: Buffer;
           password_hash: Buffer;
         }>('adapter_auth_users');
-        const user = await users.findOne({ _id: login }, { session });
+        const user = await users.findOne(
+          { _id: login },
+          { session, promoteBuffers: false },
+        );
+        const saltValue = asBuffer(user?.password_salt);
+        const hashValue = asBuffer(user?.password_hash);
 
         if (
           !user ||
-          !Buffer.isBuffer(user.password_salt) ||
-          user.password_salt.length !== 16 ||
-          !Buffer.isBuffer(user.password_hash) ||
-          user.password_hash.length !== 64 ||
+          !saltValue ||
+          saltValue.length !== 16 ||
+          !hashValue ||
+          hashValue.length !== 64 ||
           !timingSafeEqual(
-            await deriveUserHash(currentPassword, user.password_salt),
-            user.password_hash,
+            await deriveUserHash(currentPassword, saltValue),
+            hashValue,
           )
         ) {
           throw new RpcException({
@@ -349,6 +412,8 @@ export class MongoUsersService {
     login: string,
     password: string,
   ): Promise<void> {
+    assertUsableCredential(login, password);
+    await this.authorizeAdmin(metadata);
     const salt = randomBytes(16);
     const hash = await deriveUserHash(password, salt);
 
@@ -416,8 +481,33 @@ export class MongoUsersService {
       }
     });
   }
+}
+
+/** Existing test-gated owner wrapper. */
+export class MongoUsersService extends MongoUsersCore {
+  private readonly ownedClient: MongoClient;
+
+  constructor(uri: string, database: string) {
+    if (
+      process.env.NODE_ENV !== 'test' ||
+      process.env.MONGODB_TEST_USER_MANAGEMENT !== 'true' ||
+      process.env.MONGODB_TEST_WRITE_AUTH !== 'true' ||
+      process.env.MONGODB_TEST_WRITE_FENCE !== 'true' ||
+      process.env.EXPERIMENTAL_WRITE_AUTH !== 'true'
+    ) {
+      throw new Error('Unsafe Mongo user management configuration');
+    }
+
+    const client = new MongoClient(uri, {
+      readPreference: 'primary',
+      promoteBuffers: true,
+    });
+
+    super(client, database);
+    this.ownedClient = client;
+  }
 
   async close(): Promise<void> {
-    await this.client.close();
+    await this.ownedClient.close();
   }
 }

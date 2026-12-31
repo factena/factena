@@ -1,6 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { ClientSession, MongoClient } from 'mongodb';
 
+/** Internal fence shared by all cooperating authorization mutations. */
+export async function touchMongoAuthorizationFence(
+  client: MongoClient,
+  database: string,
+  session: ClientSession,
+): Promise<void> {
+  if (!session.inTransaction()) {
+    throw new Error('Active transaction required');
+  }
+
+  await client
+    .db(database)
+    .collection('authorization_global_fence')
+    .updateOne(
+      { _id: 'security' } as never,
+      { $set: { token: randomUUID() } },
+      { upsert: true, session },
+    );
+}
+
 /** Test-only primitive, not an authorization or public user-management API. */
 export class MongoSecurityState {
   constructor(
@@ -20,18 +40,7 @@ export class MongoSecurityState {
   async touchAuthorizationFence(session: ClientSession): Promise<void> {
     this.requireOptIn();
 
-    if (!session.inTransaction()) {
-      throw new Error('Active transaction required');
-    }
-
-    await this.client
-      .db(this.database)
-      .collection('authorization_global_fence')
-      .updateOne(
-        { _id: 'security' } as never,
-        { $set: { token: randomUUID() } },
-        { upsert: true, session },
-      );
+    await touchMongoAuthorizationFence(this.client, this.database, session);
   }
 
   async setGroups(login: string, groups: string[]): Promise<void> {

@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint:file-size && npm run lint && npm run lint:security
 
+      - name: Security surface contract guard
+        run: node --test -r ts-node/register test/security-surface-contract.node-test.ts test/security-surface-valid-requests.node-test.ts
+
       - name: Build
         run: npx --no-install nest build
 

@@ -20,6 +20,15 @@ export type GroupResult =
   | { kind: 'result'; value: AppendResp }
   | { kind: 'error'; error: StreamDeletedServiceError };
 
+export class MongoDrainUnconfirmedError extends Error {
+  constructor() {
+    super(
+      'MongoDB shutdown unconfirmed; retain borrowed infrastructure until drain succeeds',
+    );
+    this.name = 'MongoDrainUnconfirmedError';
+  }
+}
+
 export abstract class MongoEventStoreLifecycle {
   protected readonly infrastructure: MongoInfrastructureService;
   protected readonly groupDispatcher?: CooperativeDispatcher<
@@ -33,7 +42,9 @@ export abstract class MongoEventStoreLifecycle {
   private readonly liveReads = new Set<Promise<void>>();
   protected readonly subscriptionNotifier = new MongoSubscriptionNotifier();
   private closingClient?: Promise<void>;
-  private connecting?: Promise<void>;
+  private startup?: Promise<void>;
+  private startupWork?: Promise<void>;
+  private readonly ownsInfrastructure: boolean;
 
   protected readonly scavengeEnabled =
     process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE === 'true';
@@ -45,7 +56,16 @@ export abstract class MongoEventStoreLifecycle {
     { cancelled: boolean; controller: AbortController; task?: Promise<void> }
   >();
 
-  constructor() {
+  constructor(infrastructure?: MongoInfrastructureService) {
+    if (
+      infrastructure !== undefined &&
+      !MongoInfrastructureService.isConcrete(infrastructure)
+    ) {
+      throw new Error('Expected a concrete MongoInfrastructureService');
+    }
+
+    this.ownsInfrastructure = infrastructure === undefined;
+
     if (
       process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT === 'true' &&
       process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER !== 'true'
@@ -55,10 +75,12 @@ export abstract class MongoEventStoreLifecycle {
       );
     }
 
-    this.infrastructure = new MongoInfrastructureService(
-      process.env.MONGODB_URI ?? 'mongodb://localhost:27017/?replicaSet=rs0',
-      process.env.MONGODB_DATABASE ?? 'kurrentdb_adapter',
-    );
+    this.infrastructure =
+      infrastructure ??
+      new MongoInfrastructureService(
+        process.env.MONGODB_URI ?? 'mongodb://localhost:27017/?replicaSet=rs0',
+        process.env.MONGODB_DATABASE ?? 'kurrentdb_adapter',
+      );
 
     if (process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT === 'true') {
       const client = this.infrastructure.getClient();
@@ -113,38 +135,31 @@ export abstract class MongoEventStoreLifecycle {
     }
   }
 
-  async onModuleInit(): Promise<void> {
-    if (
-      process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
-      process.env.MONGODB_TEST_WRITE_AUTH !== 'false' &&
-      !mongoTestWriteAuthEnabled()
-    ) {
-      throw new Error('Unsafe MongoDB test write authorization configuration');
-    }
-
+  onModuleInit(): Promise<void> {
     if (this.shuttingDown) {
-      throw new Error('MongoDB lifecycle is closed');
+      return Promise.reject(new Error('MongoDB lifecycle is closed'));
     }
 
-    const connect = this.infrastructure.connect();
-
-    this.connecting = connect.then(
-      () => {},
-      () => {},
-    );
-    await connect;
-
-    if (this.shuttingDown) {
-      throw new Error('MongoDB lifecycle is closed');
+    if (this.startup) {
+      return this.startup;
     }
 
-    try {
-      await this.subscriptionNotifier.start(
-        this.infrastructure.getSubscriptionDatabase(),
-      );
-    } catch (error) {
-      // Reuse the bounded shutdown response, retaining its underlying drain
-      // after timeout. A pending hello must settle before either client closes.
+    let notifierStarted = false;
+    // Register the work before executing user/driver code, including reentrant
+    // shutdown. Drain waits for work, not the wrapper that may await shutdown.
+    let resolveWork!: () => void;
+    let rejectWork!: (reason: unknown) => void;
+    const work = (this.startupWork = new Promise<void>((resolve, reject) => {
+      resolveWork = resolve;
+      rejectWork = reject;
+    }));
+
+    this.startup = work.catch(async (error: unknown) => {
+      if (!notifierStarted) {
+        throw error;
+      }
+
+      // Startup cleanup may await shutdown, so shutdown must wait only for work.
       try {
         await this.onModuleDestroy();
       } catch {
@@ -158,10 +173,56 @@ export abstract class MongoEventStoreLifecycle {
       }
 
       throw error;
-    }
+    });
+    void (async () => {
+      if (this.shuttingDown) {
+        throw new Error('MongoDB lifecycle is closed');
+      }
+
+      if (
+        process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
+        process.env.MONGODB_TEST_WRITE_AUTH !== 'false' &&
+        !mongoTestWriteAuthEnabled()
+      ) {
+        throw new Error(
+          'Unsafe MongoDB test write authorization configuration',
+        );
+      }
+
+      await (this.ownsInfrastructure
+        ? this.infrastructure.connect()
+        : this.infrastructure.connect({ closeOnFailure: false }));
+
+      if (this.shuttingDown) {
+        throw new Error('MongoDB lifecycle is closed');
+      }
+
+      notifierStarted = true;
+      await this.subscriptionNotifier.start(
+        this.infrastructure.getSubscriptionDatabase(),
+      );
+    })().then(resolveWork, rejectWork);
+
+    return this.startup;
   }
 
   private shutdownResponse?: Promise<void>;
+  private drainPromise?: Promise<void>;
+
+  /**
+   * Available after shutdown starts, including startup cleanup. Owners must
+   * await successful drains from every borrower before closing either client:
+   * `await Promise.all(borrowers.map(b => b.whenDrainConfirmed()))`. A rejection
+   * or a never-settling drain is not permission to close. Use allSettled when
+   * collecting every borrower's error, and close only if every result fulfilled.
+   */
+  whenDrainConfirmed(): Promise<void> {
+    if (!this.drainPromise) {
+      throw new Error('MongoDB shutdown has not started');
+    }
+
+    return this.drainPromise;
+  }
 
   onModuleDestroy(): Promise<void> {
     if (this.shutdownResponse) {
@@ -182,16 +243,51 @@ export abstract class MongoEventStoreLifecycle {
     );
     // The timed group shutdown only settles callers. Admission and live work
     // independently prove that the underlying transactions and cleanup ended.
-    const drained = Promise.all([
+    const notifierAndConnection = Promise.allSettled([
+      this.subscriptionNotifier.close(),
+      this.startupWork?.then(
+        () => {},
+        () => {},
+      ),
+    ]).then(async (results) => {
+      const failures = results.filter((result) => result.status === 'rejected');
+
+      if (failures.length === 1) {
+        throw failures[0].reason;
+      }
+
+      if (failures.length) {
+        throw new AggregateError(
+          failures.map((result): unknown => result.reason as unknown),
+          'MongoDB notifier or connection cleanup failed',
+        );
+      }
+
+      if (this.ownsInfrastructure) {
+        await this.infrastructure.closeSubscriptionClient();
+      }
+    });
+    const drained = (this.drainPromise = Promise.allSettled([
       groups,
       admission,
-      Promise.all([this.subscriptionNotifier.close(), this.connecting]).then(
-        () => this.infrastructure.closeSubscriptionClient(),
-      ),
+      notifierAndConnection,
       ...this.liveOrdinary,
       ...this.liveReads,
       ...tasks,
-    ]).then(async () => {
+    ]).then(async (results) => {
+      const failures = results.filter((result) => result.status === 'rejected');
+
+      if (failures.length === 1) {
+        throw failures[0].reason;
+      }
+
+      if (failures.length) {
+        throw new AggregateError(
+          failures.map((result): unknown => result.reason as unknown),
+          'MongoDB drain failed',
+        );
+      }
+
       if (
         this.liveScavengeTransactions.size ||
         this.unconfirmedScavengeCleanup
@@ -199,8 +295,10 @@ export abstract class MongoEventStoreLifecycle {
         throw new Error('Scavenge cleanup unconfirmed');
       }
 
-      await (this.closingClient ??= this.infrastructure.close());
-    });
+      if (this.ownsInfrastructure) {
+        await (this.closingClient ??= this.infrastructure.close());
+      }
+    }));
 
     const report = (message: string) => {
       try {
@@ -235,6 +333,10 @@ export abstract class MongoEventStoreLifecycle {
 
         if (!complete) {
           report('MongoDB shutdown or client close not confirmed');
+
+          if (!this.ownsInfrastructure) {
+            throw new MongoDrainUnconfirmedError();
+          }
         }
       } finally {
         if (timer) {
