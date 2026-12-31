@@ -107,7 +107,7 @@ Soft deletion hides the previous generation from named-stream reads. Tombstoning
 | Optional group commit | Eligible appends share a transaction and commit round trip | Queueing latency and a shared failure outcome. Local admission cannot coordinate multiple adapters |
 | Shared subscription notifier | One MongoDB change stream per process supports local and remote writes | Wake-ups fan out and sparse filters can repeat scans |
 
-See the [standard MongoDB load results](../benchmark/results/mongodb-standard-load/README.md).
+See the [standard MongoDB load results](benchmarks/mongodb-standard-load/README.md).
 
 ## 10. Quality requirements
 

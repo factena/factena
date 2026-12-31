@@ -21,7 +21,7 @@
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.cjs",
     "unittest": "npm --prefix cli test && jest --runInBand",
-    "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
+    "bench": "npm --prefix cli run bench:report -- ../dist/benchmark",
     "audit": "node scripts/audit.js",
     "format": "oxfmt \"src/**/*.ts\" \"test/**/*.ts\"",
     "lint": "npm run lint:adapter && npm --prefix cli run lint",

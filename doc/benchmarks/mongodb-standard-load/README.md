@@ -9,7 +9,7 @@ Run from the repository root with Docker available.
 ```sh
 npx --no-install nest build
 npm --prefix cli run build
-node benchmark/results/mongodb-standard-load/run.cjs benchmark/results/mongodb-standard-load/result.json
+node scripts/benchmark/mongodb-standard-load.cjs
 ```
 
 - Acknowledged and delivered rates count completions within each stage window. Write latency runs from submission to acknowledgement, and delivery latency runs from submission to the in-process subscriber callback. Quantiles use nearest ranks. Dispatch delay measures how far actual submission fell behind the schedule.
@@ -19,7 +19,7 @@ node benchmark/results/mongodb-standard-load/run.cjs benchmark/results/mongodb-s
 Two 10-second-per-stage ramps use independent fresh replica sets. A separate 60-second run checks the 800 events/s level with the same workload.
 
 ```sh
-node benchmark/results/mongodb-standard-load/run.cjs benchmark/results/mongodb-standard-load/steady-800.json 800 60
+node scripts/benchmark/mongodb-standard-load.cjs dist/benchmark/steady-800.json 800 60
 ```
 
 | Scheduled events/s | Confirmed events/s, ramp 1 / 2 | Write p99 ms, ramp 1 / 2 | Delivery p99 ms, ramp 1 / 2 |

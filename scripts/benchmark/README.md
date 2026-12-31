@@ -16,7 +16,7 @@ shell arguments. Each target must run in a separate Node process.
 
 ```sh
 node --test scripts/benchmark/*.test.cjs
-mkdir -p benchmark/local
+mkdir -p dist/benchmark
 
 # Set these externally; do not commit credentials or local endpoint manifests.
 # MONGO_ADAPTER_URL: official-client connection string for the Mongo adapter
@@ -24,17 +24,17 @@ mkdir -p benchmark/local
 BURST_URL="$MONGO_ADAPTER_URL" node scripts/benchmark/burst.cjs \
   --target mongo --prefix checkpoint --count 1000 \
   --byte-budget 65536 --payload-bytes 1024 \
-  --output benchmark/local/mongo-smoke.json
+  --output dist/benchmark/mongo-smoke.json
 BURST_URL="$REFERENCE_URL" node scripts/benchmark/burst.cjs \
   --target reference --prefix checkpoint --count 1000 \
   --byte-budget 65536 --payload-bytes 1024 \
-  --output benchmark/local/reference-smoke.json
+  --output dist/benchmark/reference-smoke.json
 
 # Larger checkpoint, only when intentionally requested:
 BURST_URL="$MONGO_ADAPTER_URL" node scripts/benchmark/burst.cjs \
   --target mongo --prefix checkpoint --count 100000 \
   --byte-budget 1048576 --payload-bytes 1024 \
-  --output benchmark/local/mongo-burst.json
+  --output dist/benchmark/mongo-burst.json
 ```
 
 All options also accept `BURST_` environment variables: uppercase and replace
@@ -65,7 +65,7 @@ requires all ACKs, expected revisions, stream verification, optional global
 verification and awaited client disposal. Reports contain no full UUID arrays,
 event bodies, connection queries, credentials or raw SDK errors. The stream UUID,
 SDK/Node versions, companion-source SHA-256, configuration and aggregate counters
-are retained. Keep reports under ignored `benchmark/local/`; do not commit raw
+are retained. Keep reports under ignored `dist/benchmark/`; do not commit raw
 logs/results. Labels and prefixes must never contain secrets.
 
 ## What this verifies and measures

@@ -2,10 +2,10 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { connect } = require('node:net');
-const { writeFileSync } = require('node:fs');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
-const root = path.resolve(__dirname, '../../..');
+const root = path.resolve(__dirname, '../..');
 const requireRepo = require('node:module').createRequire(
   path.join(root, 'package.json'),
 );
@@ -74,7 +74,7 @@ async function main() {
   const revisions = new Map();
   let lastPosition = -1n;
   const results = [];
-  const output = process.argv[2] ?? path.join(__dirname, 'result.json');
+  const output = process.argv[2] ?? path.join(root, 'dist/benchmark/mongodb-standard-load.json');
   try {
     const port = await getFreePort();
     let stderr = '';
@@ -286,6 +286,9 @@ async function main() {
       orderViolations,
       stages,
     };
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The local operator selects the report path.
+    mkdirSync(path.dirname(output), { recursive: true });
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The local operator selects the report path.
     writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report, null, 2));
   } finally {

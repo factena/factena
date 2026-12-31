@@ -120,12 +120,12 @@ kcli ping
 ```bash
 kcli bench report
 kcli bench report --fast
-kcli bench report benchmark/reports
+kcli bench report dist/benchmark
 ```
 
 This writes JSON and HTML reports to the current working directory by default.
 You can pass an output path to write them somewhere else, for example
-`benchmark/reports/`. Use `--fast` for a reduced workload that returns quicker
+`dist/benchmark/`. Use `--fast` for a reduced workload that returns quicker
 when you only need a short comparison loop. It benchmarks the default endpoint from `KDB_CONNECTION`
 or the built-in default `kurrentdb://127.0.0.1:2113?tls=false`, and compares it
 to `KDB_COMPARE_CONNECTION` or the built-in compare default
