@@ -1,4 +1,5 @@
-# kcli setzt beim Installieren alle vier Werte im eigenen Namespace.
+# Optionale Dienste nur in der Phase ready; lab enthält Monitoring.
+addons: none
 backend: postgres
 image: kurrentdb-adapter:local
 host: adapter.localhost

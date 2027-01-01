@@ -1,3 +1,4 @@
+import { emit } from './output.js';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -329,9 +330,9 @@ async function status(info: Inventory) {
 export async function listCompose(names: string[]) {
   for (const name of names) {
     const info = await inventory(name);
-    const { state } = await status(info);
+    const result = await status(info);
 
-    console.log(`${name}\t${info.backend}\tcompose\t${state}`);
+    emit({ name, backend: info.backend, runtime: 'compose', ...result });
   }
 }
 
@@ -378,15 +379,14 @@ export async function manageCompose(
       throw new Error(`${name}: ${result.state}`);
     }
 
-    return console.log(
-      action === 'url'
-        ? result.url
-        : `${name}\t${backend}\tcompose\t${result.state}`,
+    return emit(
+      { name, backend, runtime: 'compose', ...result },
+      action === 'url' ? result.url : undefined,
     );
   }
 
   if (action === 'destroy' && !(await confirm(name, before.volumes))) {
-    return console.log('Cancelled');
+    return emit({ name, state: 'cancelled' }, 'Cancelled');
   }
 
   const previous = before.containers.find(
@@ -415,9 +415,13 @@ export async function manageCompose(
     );
 
   if (action === 'logs') {
-    return console.log(
-      redact(await compose('logs', '--no-color', '--tail', '150', 'adapter')),
-    );
+    return emit({
+      name,
+      runtime: 'compose',
+      logs: redact(
+        await compose('logs', '--no-color', '--tail', '150', 'adapter'),
+      ),
+    });
   }
 
   if (action === 'restart' && !previous) {
@@ -481,7 +485,16 @@ export async function manageCompose(
       const { url } = await status(current);
 
       if (url) {
-        return console.log(
+        return emit(
+          {
+            name,
+            backend,
+            runtime: 'compose',
+            state: 'ready',
+            url,
+            image,
+            imageId: expected,
+          },
           `${name}: ready (${backend}, compose)\nImage: ${image} ${expected}\nConnection: ${url}\nStop: kcli env down ${name}`,
         );
       }
@@ -517,9 +530,10 @@ export async function manageCompose(
       throw new Error('Unexpected volume state');
     }
 
-    console.log(
-      `${name}: ${action === 'destroy' ? 'destroyed' : (await status(after)).state}`,
-    );
+    const state =
+      action === 'destroy' ? 'destroyed' : (await status(after)).state;
+
+    emit({ name, backend, runtime: 'compose', state }, `${name}: ${state}`);
   }
 }
 

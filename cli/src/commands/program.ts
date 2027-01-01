@@ -24,6 +24,7 @@ type CommandKey =
   | 'stream append'
   | 'stream read'
   | 'stream tail'
+  | 'test'
   | 'test append'
   | 'test compare'
   | 'test read'
@@ -196,9 +197,10 @@ Provide output-path to write reports somewhere else.
 Use --fast for a scaled-down benchmark run intended for quick feedback.
 Uses KDB_CONNECTION for the primary endpoint and KDB_COMPARE_CONNECTION for the comparison endpoint.`,
     trace: `Usage:
-  kcli trace [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions]
+  kcli trace [--env <name> [--runtime <provider>]] [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions] [--json]
 
-Starts a trace proxy between a client and an upstream KurrentDB node.`,
+With --env use a loopback client (tls=false). Kubernetes upstream uses verified TLS and HTTP/2.
+Do not combine --env with upstream overrides. --json emits one JSON object per line.`,
     'stream read': `Usage:
   kcli stream read <stream> [--from <revision>] [--limit <count>] [--json]
 
@@ -220,20 +222,25 @@ Examples:
   kcli stream tail <stream> [--from <revision>] [--json]
 
 Subscribes to a stream and prints arriving events.`,
+    test: `Usage:
+  kcli test --env <name> [--runtime kubernetes|compose|local] [--json]
+  kcli test <append|read|subscribe> [--env <name> [--runtime <provider>]] [--json]
+
+Without a subcommand, only check connectivity. All three explicit probes write test events.`,
     'test append': `Usage:
-  kcli test append [--json]
+  kcli test append [--env <name> [--runtime <provider>]] [--json]
 
 Runs the append smoke test against the configured endpoint.`,
     'test read': `Usage:
-  kcli test read [--json]
+  kcli test read [--env <name> [--runtime <provider>]] [--json]
 
 Runs the read smoke test against the configured endpoint.`,
     'test subscribe': `Usage:
-  kcli test subscribe [--json]
+  kcli test subscribe [--env <name> [--runtime <provider>]] [--json]
 
 Runs the subscribe smoke test against the configured endpoint.`,
     'test compare': `Usage:
-  kcli test compare --stream <stream> [--json]
+  kcli test compare --stream <stream> [--env <name> [--runtime <provider>]] [--json]
 
 Compares the configured default endpoint with the compare endpoint for one stream.`,
     tui: `Usage:
@@ -257,14 +264,15 @@ Usage:
   kcli bench report [output-path] [--fast]
   kcli env <setup|up|list|status|url|logs|restart|stop|down|destroy> [options]
   kcli lab <list|describe|run|status|watch|logs|report|stop|clean> [options]
-  kcli trace [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions]
+  kcli trace [--env <name> [--runtime <provider>]] [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions] [--json]
   kcli stream read <stream> [--from <revision>] [--limit <count>] [--json]
   kcli stream append <stream> --type <event-type> --data <json|@file|-> [--metadata <json|@file|->] [--expected-revision <any|no_stream|stream_exists|revision>] [--json]
   kcli stream tail <stream> [--from <revision>] [--json]
-  kcli test append [--json]
-  kcli test read [--json]
-  kcli test subscribe [--json]
-  kcli test compare --stream <stream> [--json]
+  kcli test --env <name> [--runtime kubernetes|compose|local] [--json]
+  kcli test append [--env <name> [--runtime <provider>]] [--json]
+  kcli test read [--env <name> [--runtime <provider>]] [--json]
+  kcli test subscribe [--env <name> [--runtime <provider>]] [--json]
+  kcli test compare --stream <stream> [--env <name> [--runtime <provider>]] [--json]
   kcli config show [--json]
   kcli tui --stream <stream>
 
@@ -305,6 +313,7 @@ function isCommandKey(value: string): value is CommandKey {
     'stream append',
     'stream read',
     'stream tail',
+    'test',
     'test append',
     'test compare',
     'test read',
@@ -395,13 +404,33 @@ export async function runProgram(argv: string[]): Promise<void> {
 
       await lab(argv.slice(1));
     } catch (error) {
+      if(argv.includes('--env') && argv.includes('--json')){
+        const {redact}=await import('../env/process.js');
+
+        printOutput({error:redact(error instanceof Error?error.message:'Lab failed')},true);
+        process.exitCode=4;
+
+        return;
+      }
+
       throw new CliError(error instanceof Error ? error.message : String(error), 4);
     }
 
     return;
   }
 
-  return runClientProgram(argv);
+  try {
+    await runClientProgram(argv);
+  } catch (error) {
+    if (!argv.includes('--env') || !argv.includes('--json')) {
+      throw error;
+    }
+
+    const { redact } = await import('../env/process.js');
+
+    printOutput({ error: redact(error instanceof Error ? error.message : 'Environment command failed.') }, true);
+    process.exitCode = error instanceof CliError ? error.exitCode : 1;
+  }
 }
 
 async function runClientProgram(argv: string[]): Promise<void> {
@@ -437,6 +466,14 @@ async function runClientProgram(argv: string[]): Promise<void> {
     throw new CliError(`Unknown option '${group}'. Use kcli --help.`, 2);
   }
 
+  if (group === 'test' && action !== 'compare') {
+    return runSmokeTest(parsed);
+  }
+
+  if (group === 'trace') {
+    return runTraceCommand(parsed);
+  }
+
   const config = await loadConfig();
 
   if (group === 'ping') {
@@ -450,55 +487,6 @@ async function runClientProgram(argv: string[]): Promise<void> {
     } finally {
       await backend.dispose();
     }
-  }
-
-  if (group === 'trace') {
-    validateOptions(
-      parsed.positionals.slice(1),
-      'trace',
-      [
-        '--proxy-host',
-        '--proxy-port',
-        '--suppress-http-paths',
-        '--suppress-http2-frame-types',
-        '--upstream-host',
-        '--upstream-port',
-        '--verbose',
-      ],
-      [
-        '--no-default-suppressions',
-        '--suppress-http1-bodies',
-        '--suppress-http1-headers',
-      ],
-    );
-    await runTraceProxy({
-      proxyHost: parseOption(parsed.positionals, '--proxy-host'),
-      proxyPort: parseOption(parsed.positionals, '--proxy-port'),
-      upstreamHost: parseOption(parsed.positionals, '--upstream-host'),
-      upstreamPort: parseOption(parsed.positionals, '--upstream-port'),
-      verbosity: parseOption(parsed.positionals, '--verbose'),
-      suppressHttpPaths: parseOption(
-        parsed.positionals,
-        '--suppress-http-paths',
-      ),
-      suppressHttp2FrameTypes: parseOption(
-        parsed.positionals,
-        '--suppress-http2-frame-types',
-      ),
-      suppressHttp1Headers: parsed.positionals.includes(
-        '--suppress-http1-headers',
-      ),
-      suppressHttp1Bodies: parsed.positionals.includes(
-        '--suppress-http1-bodies',
-      ),
-      useDefaultSuppressions: parsed.positionals.includes(
-        '--no-default-suppressions',
-      )
-        ? false
-        : undefined,
-    });
-
-    return;
   }
 
   if (group === 'bench' && action === 'report') {
@@ -515,8 +503,8 @@ async function runClientProgram(argv: string[]): Promise<void> {
     return;
   }
 
-  if (group === 'test' && (await runTestCommand(parsed, config))) {
-    return;
+  if (group === 'test') {
+    return runCompareCommand(parsed, config);
   }
 
   if (group === 'config' && action === 'show') {
@@ -653,66 +641,172 @@ async function runStreamCommand(
   return false;
 }
 
-async function runTestCommand(
+async function runTraceCommand(parsed: ParsedArgs): Promise<void> {
+  validateOptions(
+    parsed.positionals.slice(1),
+    'trace',
+    [
+      '--env',
+      '--runtime',
+      '--proxy-host',
+      '--proxy-port',
+      '--suppress-http-paths',
+      '--suppress-http2-frame-types',
+      '--upstream-host',
+      '--upstream-port',
+      '--verbose',
+    ],
+    [
+      '--no-default-suppressions',
+      '--suppress-http1-bodies',
+      '--suppress-http1-headers',
+    ],
+  );
+  const proxyHost = parseOption(parsed.positionals, '--proxy-host') ?? process.env.TRACE_PROXY_HOST;
+
+  if (parsed.positionals.includes('--env')) {
+    if (parsed.positionals.includes('--upstream-host') || parsed.positionals.includes('--upstream-port')) {
+      throw new CliError('Cannot combine --env with explicit upstream options.', 2);
+    }
+
+    if (proxyHost !== undefined && !['127.0.0.1', '::1'].includes(proxyHost)) {
+      throw new CliError('Environment trace requires a loopback proxy host.', 2);
+    }
+  }
+
+  await runTraceProxy({
+    json: parsed.json,
+    endpoint: await environmentEndpoint(parsed.positionals),
+    proxyHost,
+    proxyPort: parseOption(parsed.positionals, '--proxy-port'),
+    upstreamHost: parseOption(parsed.positionals, '--upstream-host'),
+    upstreamPort: parseOption(parsed.positionals, '--upstream-port'),
+    verbosity: parseOption(parsed.positionals, '--verbose'),
+    suppressHttpPaths: parseOption(
+      parsed.positionals,
+      '--suppress-http-paths',
+    ),
+    suppressHttp2FrameTypes: parseOption(
+      parsed.positionals,
+      '--suppress-http2-frame-types',
+    ),
+    suppressHttp1Headers: parsed.positionals.includes(
+      '--suppress-http1-headers',
+    ),
+    suppressHttp1Bodies: parsed.positionals.includes(
+      '--suppress-http1-bodies',
+    ),
+    useDefaultSuppressions: parsed.positionals.includes(
+      '--no-default-suppressions',
+    )
+      ? false
+      : undefined,
+  });
+}
+
+async function environmentEndpoint(args: string[]): Promise<string | undefined> {
+  for (const option of ['--env', '--runtime']) {
+    if (args.indexOf(option) !== args.lastIndexOf(option)) {
+      throw new CliError(`Duplicate ${option}.`, 2);
+    }
+  }
+
+  const name = parseOption(args, '--env');
+  const runtime = parseOption(args, '--runtime');
+
+  if (!name) {
+    if (runtime) {
+      throw new CliError('--runtime requires --env.', 2);
+    }
+
+    return undefined;
+  }
+
+  const endpoint = await import('../env/command.js').then(m => m.resolveEndpoint(name, runtime));
+
+  if (!endpoint) {
+    throw new CliError('Environment has no endpoint.');
+  }
+
+  return endpoint;
+}
+
+async function runSmokeTest({ positionals, json }: ParsedArgs): Promise<void> {
+  const action = positionals[1]?.startsWith('-') ? undefined : positionals[1];
+
+  if (action && !['append', 'read', 'subscribe'].includes(action)) {
+    throw new CliError('Unknown test command. Use kcli test --help.', 2);
+  }
+
+  const args = positionals.slice(action ? 2 : 1);
+
+  validateOptions(args, 'test', ['--env', '--runtime']);
+
+  if (args.some((arg, index) => index % 2 === 0 && !arg.startsWith('--'))) {
+    throw new CliError('Unexpected test argument.', 2);
+  }
+
+  const endpoint = await environmentEndpoint(args);
+
+  if (!action && !endpoint) {
+    throw new CliError('Bare test requires --env.', 2);
+  }
+
+  const config: Awaited<ReturnType<typeof loadConfig>> = endpoint ? {
+    defaultBackend: 'adapter',
+    backends: { adapter: { kind: 'kurrent', connectionString: endpoint } },
+  } : await loadConfig();
+
+  try {
+    const backend = await createBackendClient(config, config.defaultBackend);
+
+    try {
+      if (!action) {
+        const { ok, latencyMs } = await backend.ping();
+
+        if (!ok) {
+          throw new Error('Ping failed');
+        }
+
+        printOutput({ ok, latencyMs }, json);
+      } else {
+        const probe = action === 'read' ? runReadTest : action === 'append' ? runAppendTest : runSubscribeTest;
+
+        printOutput(await probe(backend), json);
+      }
+    } finally {
+      await backend.dispose();
+    }
+  } catch (error) {
+    if (!endpoint) {
+      throw error;
+    }
+
+    throw new CliError(`Environment ${action ?? 'ping'} test failed.`);
+  }
+}
+
+async function runCompareCommand(
   parsed: ParsedArgs,
   config: Awaited<ReturnType<typeof loadConfig>>,
-): Promise<boolean> {
-  const action = parsed.positionals[1];
+): Promise<void> {
+  const args = parsed.positionals.slice(2);
 
-  if (action === 'append') {
-    validateOptions(parsed.positionals.slice(2), 'test append', [], ['--json']);
-    const backend = await createBackendClient(config, config.defaultBackend);
+  validateOptions(args, 'test compare', ['--stream','--env','--runtime'], ['--json']);
+  const endpoint = await environmentEndpoint(args);
 
-    try {
-      printOutput(await runAppendTest(backend), parsed.json);
-
-      return true;
-    } finally {
-      await backend.dispose();
-    }
+  if (endpoint) {
+    config.backends.adapter = { kind: 'kurrent', connectionString: endpoint };
   }
 
-  if (action === 'read') {
-    validateOptions(parsed.positionals.slice(2), 'test read', [], ['--json']);
-    const backend = await createBackendClient(config, config.defaultBackend);
+  const stream = requireOption(parsed.positionals, '--stream');
+  const reference = await createBackendClient(config, 'reference');
+  const adapter = await createBackendClient(config, 'adapter');
 
-    try {
-      printOutput(await runReadTest(backend), parsed.json);
-
-      return true;
-    } finally {
-      await backend.dispose();
-    }
+  try {
+    printOutput(await runCompareTest(reference, adapter, stream), parsed.json);
+  } finally {
+    await reference.dispose();
+    await adapter.dispose();
   }
-
-  if (action === 'subscribe') {
-    validateOptions(parsed.positionals.slice(2), 'test subscribe', [], ['--json']);
-    const backend = await createBackendClient(config, config.defaultBackend);
-
-    try {
-      printOutput(await runSubscribeTest(backend), parsed.json);
-
-      return true;
-    } finally {
-      await backend.dispose();
-    }
-  }
-
-  if (action === 'compare') {
-    validateOptions(parsed.positionals.slice(2), 'test compare', ['--stream'], ['--json']);
-    const stream = requireOption(parsed.positionals, '--stream');
-    const reference = await createBackendClient(config, 'reference');
-    const adapter = await createBackendClient(config, 'adapter');
-
-    try {
-      printOutput(await runCompareTest(reference, adapter, stream), parsed.json);
-
-      return true;
-    } finally {
-      await reference.dispose();
-      await adapter.dispose();
-    }
-  }
-
-  return false;
 }

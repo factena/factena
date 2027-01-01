@@ -1,7 +1,8 @@
+import { collect, emit, heading, jsonOutput, type Addons } from './output.js';
 export type Backend = 'mongodb' | 'postgres';
 const usage = `kcli env setup [--apply]
-kcli env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose|local]
-kcli env list
+kcli env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose|local] [--monitoring|--lab] [--json]
+kcli env list [--runtime <runtime>] [--json]
 kcli env <status|url|logs|restart|stop|down|destroy> <name>
 
 Use --runtime to select a provider explicitly. stop pauses, down retains data, destroy requires confirmation.`;
@@ -14,11 +15,46 @@ export function validName(name: string) {
   );
 }
 
+export async function resolveEndpoint(
+  name: string,
+  runtime?: string,
+): Promise<string> {
+  if (runtime && !['kubernetes', 'compose', 'local'].includes(runtime)) {
+    throw new Error('Invalid runtime');
+  }
+
+  const results = await collect(() =>
+    namedEnvironment('url', name, undefined, runtime),
+  );
+  const result = results[0];
+
+  if (
+    results.length !== 1 ||
+    result?.name !== name ||
+    !result.url ||
+    result.state !== 'ready'
+  ) {
+    throw new Error(`No verified endpoint for ${name}`);
+  }
+
+  return result.url;
+}
+
 export async function environment(args: string[]) {
+  if (!args.includes('--json')) {
+    return dispatch(args);
+  }
+
+  return jsonOutput(args[0], () =>
+    dispatch(args.filter((arg) => arg !== '--json')),
+  );
+}
+
+async function dispatch(args: string[]) {
   const [action, target] = args;
 
   if (!action || action === '--help' || action === '-h') {
-    return console.log(usage);
+    return emit({ usage }, usage);
   }
 
   if (action === 'setup') {
@@ -47,7 +83,26 @@ export async function environment(args: string[]) {
     throw new Error(`Unsupported command. ${usage}`);
   }
 
-  const { alias, runtime } = options(args.slice(action === 'list' ? 1 : 2));
+  const flags: string[] = args.filter(
+    (arg) => arg === '--monitoring' || arg === '--lab',
+  );
+
+  if (flags.length > 1 || (flags.length && action !== 'up')) {
+    throw new Error('Invalid addon flags; use one with up');
+  }
+
+  const addons = flags.length
+    ? flags[0] === '--lab'
+      ? 'lab'
+      : 'monitoring'
+    : 'none';
+  const { alias, runtime } = options(
+    args.slice(action === 'list' ? 1 : 2).filter((arg) => !flags.includes(arg)),
+  );
+
+  if (flags.length && runtime && runtime !== 'kubernetes') {
+    throw new Error('Addons require Kubernetes');
+  }
 
   if (action === 'list') {
     if (alias) {
@@ -57,13 +112,13 @@ export async function environment(args: string[]) {
     return listEnvironments(runtime);
   }
 
-  return namedEnvironment(action, target, alias, runtime);
+  return namedEnvironment(action, target, alias, runtime, addons);
 }
 
 async function listEnvironments(runtime?: string) {
   const { composeNames, listCompose } = await import('./compose.js');
 
-  console.log('NAME\tBACKEND\tCONTEXT\tSTATUS');
+  heading();
 
   if (!runtime || runtime === 'local') {
     const { listLocal } = await import('./local.js');
@@ -107,6 +162,7 @@ async function namedEnvironment(
   target: string,
   alias?: string,
   runtime?: string,
+  addons: Addons = 'none',
 ) {
   const { composeNames, manageCompose } = await import('./compose.js');
   const backend =
@@ -134,6 +190,10 @@ async function namedEnvironment(
     }
 
     if ((await localNames()).includes(name)) {
+      if (addons !== 'none') {
+        throw new Error('Addons require Kubernetes');
+      }
+
       const { hasKubernetesEnvironment } = await import('./kubernetes.js');
       const dockerNames = await composeNames().catch(() => [] as string[]);
 
@@ -153,6 +213,10 @@ async function namedEnvironment(
   }
 
   if (!runtime && (await composeNames()).includes(name)) {
+    if (addons !== 'none') {
+      throw new Error('Addons require Kubernetes');
+    }
+
     const { hasKubernetesEnvironment } = await import('./kubernetes.js');
 
     if (await hasKubernetesEnvironment(name)) {
@@ -166,7 +230,7 @@ async function namedEnvironment(
 
   const { manage } = await import('./kubernetes.js');
 
-  return manage(action, name, requested);
+  return manage(action, name, requested, addons);
 }
 
 function options(args: string[]) {

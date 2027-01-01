@@ -46,6 +46,43 @@ when accessing MongoDB over the local port forward.
 
 The legacy `npm run dev` workflow uses `adapter-dev`; stop it with `npm run stop -- dev`.
 
+### Environment quickstart
+
+From a fresh checkout use Node 26.15.1 or later in the 26.x line. Run `npm ci` and `npm --prefix cli ci`. The latter builds the project CLI. Substitute `node cli/dist/index.js` for `kcli` below, or use `npm run --silent kcli --` to rebuild it before a command. No global installation is needed.
+
+```sh
+# Local: set POSTGRES_URL for a dedicated existing development database first.
+kcli env up postgres --runtime local --name app-pg
+# Compose: managed database with a separate volume. No kubectl needed.
+kcli env up mongodb --runtime compose --name dev-mongo
+# k3d: check the context and explicitly enable the shared loopback ingress once.
+kcli env setup
+kcli env setup --apply
+npm start
+npm run start:mongodb
+npm run status
+npm run stop -- mongodb
+npm run stop
+```
+
+Use a different name for each environment. Use `--runtime` to avoid discovery on other runtimes or disambiguate duplicate names. `kcli env url NAME` probes the endpoint before printing it. Resolve the URL again after an update or restart.
+
+```sh
+kcli env list --json
+kcli env status dev-mongo --json
+kcli test --env dev-mongo --json
+kcli test read --env dev-mongo --json
+kcli trace --env dev-mongo --proxy-port 2213
+```
+
+For automation, `env list --json` outputs an array, other `env` actions one object. Progress and unavailable-provider notices go to stderr. Check the exit code: failed environment commands return a JSON error, not a default endpoint. Use `npm run --silent status -- --json` to keep npm banners out of stdout. Bare `test --env` checks connectivity; run `test read`, `test append` and `test subscribe` only on disposable data because they write events. Trace is a foreground diagnostic proxy, not part of environment startup. With `--json` it emits newline-delimited objects. Its local listener speaks plaintext; the upstream connection to Traefik verifies the development CA and hostname.
+
+#### Recovery
+
+- If startup fails, inspect `kcli env status NAME` and `kcli env logs NAME` and retain the failing phase from stderr. For a failed first start with no saved environment, repeat the original `up` command and options after correcting the cause.
+- Local: correct the database URL, permissions or replica set, then run `up` again. Never stop an unknown PID manually on the basis of a stale file.
+- Compose: check the local daemon and image availability. After `stop`, use `restart`; after `down`, use `up` to reconnect to the retained volume. Kubernetes: check the intended context, `env setup`, image import and readiness events. `down` removes only runtime resources. Do not use `destroy` as a repair step.
+
 ### Managed standalone environments (k3d)
 
 Install the CLI dependencies with `npm --prefix cli ci`. Use Node 26.15.1 or later in the 26.x line, Docker, k3d, kubectl, Helm 3 and OpenSSL. Select the local `k3d-k3s-default` context (or explicitly set `KCLI_CONTEXT` to the active k3d context). Use `HELM` for a non-PATH Helm binary.
@@ -107,6 +144,21 @@ npm run --silent kcli -- env down app-pg --runtime local
 ```
 
 Explicit `--runtime local` skips Docker and cluster discovery. The adapter binds to dynamic loopback ports; use `env url` again after restart. `up` compiles from source, `restart` reuses the saved build. Both reread database configuration, which is not stored in the environment record. `logs` reports lifecycle history rather than raw database diagnostics. `destroy` is for forgetting a local adapter only, never for removing an external database.
+
+### Monitoring and lab on k3d
+
+```sh
+kcli env up postgres --name demo --monitoring
+kcli env up demo --lab --json
+kcli lab run smoke --env demo --json  # explicit 30-second write workload
+kcli env restart demo                 # still idle, no automatic rerun
+kcli env up demo                      # back to adapter and database only
+kcli env down demo
+```
+
+`--monitoring` provides Prometheus and a Grafana viewer under `/prometheus/` and `/grafana/` on the same TLS host. `--lab` also builds and imports the current CLI worker image, starts two idle workers and an internal Toxiproxy with no faults. Both flags are Kubernetes-only and mutually exclusive. `restart` retains the selection; `up` without either flag removes it. No generator or fault injection starts automatically. The opt-in smoke command runs one bounded mixed worker against this environment via Toxiproxy. Use only disposable test data. Other `lab run` scenarios retain their isolated run namespaces, not the named adapter's database. Monitoring and worker artifacts are ephemeral. Use the `caFile` from JSON output to trust the local issuer for HTTPS requests; no global certificate store is modified.
+
+To repeat the SDK and TLS proxy acceptance checks against an isolated, running k3d environment, set `KCLI_TEST_K3D_ENV=demo` for `npm --prefix cli test`. This creates test streams. The comparison command accepts `--env` for the adapter only; supply the reference with `KDB_COMPARE_CONNECTION`.
 
 ### Manual Helm deployments
 

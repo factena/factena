@@ -1,0 +1,21 @@
+{
+  "uid": "kcli-adapter",
+  "title": "KurrentDB Adapter",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "title": "Adapter scrape", "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "lab-prometheus"},
+      "targets": [{"refId": "A", "expr": "up{job=\"adapter\"}", "instant": true}]
+    },
+    {
+      "id": 2, "title": "gRPC calls / second", "type": "timeseries",
+      "gridPos": {"x": 6, "y": 0, "w": 18, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "lab-prometheus"},
+      "targets": [{"refId": "A", "expr": "rate(kurrentdb_incoming_grpc_calls_total[1m])", "legendFormat": "{{kind}}"}]
+    }
+  ]
+}

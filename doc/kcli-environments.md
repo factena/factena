@@ -1,6 +1,6 @@
 # kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
 
-**Status:** M1 (k3d), M2 (Docker Compose) und M3 (Standalone) umgesetzt und geprüft. M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
+**Status:** M1–M4 umgesetzt und geprüft. Die freie YAML-Konfiguration ist ein separater Entwurf, kein implementiertes Dateiformat. [Einrichtung und Bedienung](../deploy/README.md#environment-quickstart).
 
 ## Ziel
 
@@ -150,6 +150,8 @@ Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. 
 
 ### M4 – Integration
 
-- [ ] `test` und `trace` finden per `--env` den richtigen Endpunkt. Maschinenlesbare Ausgaben lassen sich ohne Logfilter verarbeiten.
-- [ ] Standardstart enthält keine Labordienste. Monitoring und Labor sind gezielt zuschaltbar. Nach Start oder Neustart läuft keine unbeauftragte Last.
-- [ ] Schnellstart für alle Runtimes, npm-Kurzbefehle und Wiederanlauf nach Fehlern aus einem frischen Checkout prüfen und dokumentieren.
+- [x] `test` und `trace` finden per `--env` den richtigen Endpunkt. Maschinenlesbare Ausgaben lassen sich ohne Logfilter verarbeiten.
+- [x] Standardstart enthält keine Labordienste. Monitoring und Labor sind gezielt zuschaltbar. Nach Start oder Neustart läuft keine unbeauftragte Last.
+- [x] Schnellstart für alle Runtimes, npm-Kurzbefehle und Wiederanlauf nach Fehlern aus einem frischen Checkout prüfen und dokumentieren.
+
+**Abnahme M4:** Frischer lokaler Klon mit M4-Arbeitsstand und `npm ci` in Root und CLI. Standalone nach unerreichbarer DB, Compose nach Pause und k3d nach Abbau wieder gestartet. JSON direkt geparst. Über Traefik mit TLS wurden SDK-Aufrufe und Trace einschließlich gRPC-Trailern geprüft. Standardstart ohne Zusatzdienste, Monitoring mit aktivem Prometheus-Scrape und Grafana-Dashboard, Labor mit zwei inaktiven Workern und Toxiproxy ohne Fehlerregeln. Expliziter 30-Sekunden-Smoke: PASS, 1.178 bestätigte Events, 129 Lesevorgänge, keine Anomalien. Nach Neustart keine Jobs, Worker-Artefakte oder Fehlerregeln. [Labor bedienen](../deploy/README.md#monitoring-and-lab-on-k3d).

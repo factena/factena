@@ -1,3 +1,4 @@
+import { emit } from './output.js';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createConnection, createServer } from 'node:net';
@@ -317,7 +318,7 @@ async function stop(name: string, state: State, phase: 'down' | 'paused') {
 
 async function inspect(name: string, state: State, action: string) {
   if (action === 'logs') {
-    return console.log(state.history.join('\n'));
+    return emit({ name, runtime: 'local', logs: state.history.join('\n') });
   }
 
   let status: string = state.state;
@@ -336,10 +337,26 @@ async function inspect(name: string, state: State, action: string) {
       throw new Error(`${name}: ${status}`);
     }
 
-    return console.log(url(state.live.port));
+    return emit(
+      {
+        name,
+        runtime: 'local',
+        backend: state.backend,
+        state: status,
+        url: url(state.live.port),
+      },
+      url(state.live.port),
+    );
   }
 
-  console.log(`${name}\t${state.backend}\tlocal\t${status}`);
+  emit({
+    name,
+    runtime: 'local',
+    backend: state.backend,
+    state: status,
+    url: status === 'ready' && state.live ? url(state.live.port) : undefined,
+    pid: state.live?.pid,
+  });
 }
 
 async function launch(
@@ -401,7 +418,15 @@ async function launch(
     await save(name, state);
     child.send('adopt');
     child.unref();
-    console.log(
+    emit(
+      {
+        name,
+        backend: state.backend,
+        runtime: 'local',
+        state: 'ready',
+        url: url(port),
+        pid: live.pid,
+      },
       `${name}: ready (${state.backend}, local, PID ${live.pid})\nConnection: ${url(port)}\nStop: kcli env down ${name}`,
     );
   } catch (cause) {
@@ -491,7 +516,7 @@ export async function manageLocal(
 
     if (old && ['stop', 'down', 'destroy'].includes(action)) {
       if (action === 'destroy' && !(await confirm(name))) {
-        return console.log('Cancelled');
+        return emit({ name, state: 'cancelled' }, 'Cancelled');
       }
 
       await stop(name, old, action === 'stop' ? 'paused' : 'down');
@@ -501,7 +526,13 @@ export async function manageLocal(
         await unlink(file(name));
       }
 
-      return console.log(
+      return emit(
+        {
+          name,
+          backend,
+          runtime: 'local',
+          state: action === 'destroy' ? 'forgotten' : old.state,
+        },
         `${name}: ${action === 'destroy' ? 'forgotten' : old.state}; external database untouched`,
       );
     }

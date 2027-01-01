@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { emit, type Addons } from './output.js';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { type Backend } from './command.js';
+import { validName, type Backend } from './command.js';
 import { identity, owner, prefix, storage, type Metadata } from './state.js';
 import { run, redact } from './process.js';
 import { setup, host, caPath, certificate } from './ingress.js';
@@ -147,7 +148,15 @@ function resources(target: Target, name: string) {
       }
     }
 
-    return { state, line: `${name}\t${backend}\t${target.context}\t${state}` };
+    return {
+      name,
+      backend,
+      runtime: 'kubernetes' as const,
+      context: target.context,
+      state,
+      url: state === 'ready' ? url(name) : undefined,
+      ...addonDetails(name, readAddons(meta), state === 'ready'),
+    };
   }
 
   return { k, h, namespace, get, list, status };
@@ -188,7 +197,7 @@ export async function administer(action: string, apply: boolean) {
   for (const item of (JSON.parse(data) as { items: Resource[] }).items) {
     const name = item.metadata.name.slice(prefix.length);
 
-    console.log((await resources(target, name).status(item.metadata)).line);
+    emit(await resources(target, name).status(item.metadata));
   }
 }
 
@@ -217,11 +226,14 @@ export async function manage(
   action: string,
   name: string,
   requested?: Backend,
+  requestedAddons: Addons = 'none',
 ) {
   const target = await clusterTarget();
   const { context, cluster } = target;
   const { namespace, k, h, get, list, status } = resources(target, name);
   let ns = await get(`namespace/${namespace}`);
+  const addons =
+    action === 'restart' ? readAddons(ns?.metadata) : requestedAddons;
 
   if (!ns && (action !== 'up' || !requested)) {
     throw new Error(
@@ -240,13 +252,15 @@ export async function manage(
       throw new Error(`${name}: ${result.state}`);
     }
 
-    return console.log(action === 'url' ? url(name) : result.line);
+    return emit(result, action === 'url' ? result.url : undefined);
   }
 
   if (action === 'logs') {
-    return console.log(
-      redact(await k(['logs', 'deployment/adapter', '--tail=150'])),
-    );
+    return emit({
+      name,
+      runtime: 'kubernetes',
+      logs: redact(await k(['logs', 'deployment/adapter', '--tail=150'])),
+    });
   }
 
   if (action === 'restart' && !ns?.metadata.annotations?.['kcli.dev/image']) {
@@ -254,7 +268,7 @@ export async function manage(
   }
 
   if (action === 'destroy' && !(await confirmDestroy(context, namespace))) {
-    return console.log('Cancelled');
+    return emit({ name, state: 'cancelled' }, 'Cancelled');
   }
 
   await checkHelm();
@@ -414,7 +428,7 @@ export async function manage(
           ]);
         }
 
-        return console.log((await status(metadata)).line);
+        return emit(await status(metadata));
       }
 
       if (action !== 'restart') {
@@ -469,9 +483,15 @@ export async function manage(
             await k(['annotate', 'namespace', namespace, 'kcli.dev/image-']);
           }
 
-          console.log(`${name}: destroyed; empty namespace reserved`);
+          emit(
+            { name, backend, runtime: 'kubernetes', state: 'destroyed' },
+            `${name}: destroyed; empty namespace reserved`,
+          );
         } else {
-          console.log(`${name}: down${retained ? ' (data retained)' : ''}`);
+          emit(
+            { name, backend, runtime: 'kubernetes', state: 'down' },
+            `${name}: down${retained ? ' (data retained)' : ''}`,
+          );
         }
 
         return;
@@ -485,8 +505,22 @@ export async function manage(
         image = `kurrentdb-adapter:kcli-${randomUUID()}`;
         step(`Building ${image}`);
         await run('docker', ['build', '-t', image, '.'], 300000);
+        const images = [image];
+
+        if (addons === 'lab') {
+          const worker = image.replace('kurrentdb-adapter:', 'kcli:');
+
+          step(`Building idle lab worker ${worker}`);
+          await run(
+            'docker',
+            ['build', '-f', 'cli/Dockerfile', '-t', worker, '.'],
+            300000,
+          );
+          images.push(worker);
+        }
+
         step('Importing into k3d');
-        await run('k3d', ['image', 'import', image, '-c', cluster], 120000);
+        await run('k3d', ['image', 'import', ...images, '-c', cluster], 180000);
       }
 
       if (!image || !/^kurrentdb-adapter:kcli-[0-9a-f-]{36}$/.test(image)) {
@@ -535,7 +569,7 @@ export async function manage(
           'deploy/env',
           '--reset-values',
           '--set-string',
-          `backend=${backend},host=${host(name)},image=${image},phase=${state}`,
+          `backend=${backend},host=${host(name)},image=${image},phase=${state},addons=${addons}`,
           '--wait',
           '--timeout',
           '90s',
@@ -568,10 +602,24 @@ export async function manage(
         'namespace',
         namespace,
         `kcli.dev/image=${image}`,
+        `kcli.dev/addons=${addons}`,
         '--overwrite',
       ]);
-      console.log(
-        `${name}: ready (${backend}, ${context}/${namespace})\nImage: ${image} ${running.imageID}\nConnection: ${url(name)}\nStop: kcli env down ${name}`,
+      const details = addonDetails(name, addons, true);
+
+      emit(
+        {
+          name,
+          backend,
+          context,
+          runtime: 'kubernetes',
+          state: 'ready',
+          url: url(name),
+          image,
+          imageId: running.imageID,
+          ...details,
+        },
+        `${name}: ready (${backend}, ${context}/${namespace})\nImage: ${image} ${running.imageID}\nConnection: ${url(name)}${details.grafana ? `\nGrafana: ${details.grafana}\nPrometheus: ${details.prometheus}` : ''}\nStop: kcli env down ${name}`,
       );
     }
   } catch (error) {
@@ -615,4 +663,102 @@ function readyAdapter(pods: Resource[], image?: string) {
   return image && pod?.spec?.containers?.[0]?.image === image && running?.ready
     ? running
     : undefined;
+}
+
+// Single, explicitly requested smoke workload. Never create an auto-restarting Job.
+export async function runEnvironmentSmoke(name: string) {
+  if (!validName(name)) {
+    throw new Error('Invalid environment name');
+  }
+
+  const target = await clusterTarget();
+  const { namespace, k, get, status } = resources(target, name);
+  const meta = (await get(`namespace/${namespace}`))?.metadata;
+
+  if (
+    !meta ||
+    readAddons(meta) !== 'lab' ||
+    (await status(meta)).state !== 'ready'
+  ) {
+    throw new Error(`Expected a ready --lab environment: ${name}`);
+  }
+
+  const deployment = await get('deployment/lab-worker');
+
+  if (
+    deployment?.metadata.annotations?.['meta.helm.sh/release-name'] !==
+      'kcli' ||
+    !deployment.status?.readyReplicas
+  ) {
+    throw new Error('No managed idle worker');
+  }
+
+  const runId = 'r-' + randomBytes(8).toString('hex');
+  const lock = await k([
+    'create',
+    'configmap',
+    'kcli-operation',
+    `--from-literal=action=${runId}`,
+    '-o',
+    'jsonpath={.metadata.uid}',
+  ]);
+
+  try {
+    const raw = await k(
+      [
+        'exec',
+        'deployment/lab-worker',
+        '--',
+        'timeout',
+        '--kill-after=5s',
+        '90s',
+        'env',
+        `RUN_ID=${runId}`,
+        'CLIENT_ID=client-1',
+        'PROFILE=mixed',
+        'PARTICIPANTS=1',
+        'DURATION_SECONDS=30',
+        'LAB_CONFIG=smoke',
+        'SEED=42',
+        'node',
+        'dist/index.js',
+        'lab',
+        'worker',
+      ],
+      110000,
+    );
+    const result = JSON.parse(raw) as { runId: string; verdict: string };
+
+    if (
+      result.runId !== runId ||
+      !['PASS', 'DEGRADED'].includes(result.verdict)
+    ) {
+      throw new Error('Unconfirmed worker result');
+    }
+
+    return result;
+  } finally {
+    if ((await get('configmap/kcli-operation'))?.metadata.uid === lock) {
+      await k(['delete', 'configmap/kcli-operation']);
+    }
+  }
+}
+
+function readAddons(meta?: Metadata): Addons {
+  const value = meta?.annotations?.['kcli.dev/addons'];
+
+  return value === 'lab' || value === 'monitoring' ? value : 'none';
+}
+
+function addonDetails(name: string, addons: Addons, ready: boolean) {
+  const base = `https://${host(name)}:8443`;
+
+  return ready && addons !== 'none'
+    ? {
+        addons,
+        grafana: `${base}/grafana/`,
+        prometheus: `${base}/prometheus/`,
+        caFile: caPath(),
+      }
+    : { addons };
 }

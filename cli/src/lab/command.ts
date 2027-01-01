@@ -6,6 +6,7 @@ import { list, load, seconds } from './scenario.js';
 
 const help = `kcli lab list
 kcli lab describe NAME
+kcli lab run smoke --env NAME [--json]  (writes to an existing k3d lab for 30s)
 kcli lab run NAME [--backend postgres|mongodb] [--clients N] [--replicas N]
   [--duration 2m] [--seed N] [--monitoring] [--timeout 10m] [--cleanup]
   [--output DIRECTORY] [--format json|junit|markdown]
@@ -85,6 +86,33 @@ async function start(
 export async function lab(args: string[]) {
   if (!args.length || args.includes('--help') || args.includes('-h')) {
     console.log(help);
+
+    return;
+  }
+
+  if (args.includes('--env')) {
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        env: { type: 'string', multiple: true },
+        json: { type: 'boolean' },
+      },
+    });
+    const targets = parsed.values.env;
+
+    if (parsed.positionals.join(' ') !== 'run smoke' || targets?.length !== 1) {
+      throw new Error('Expected lab run smoke --env NAME [--json]');
+    }
+
+    const { runEnvironmentSmoke } = await import('../env/kubernetes.js');
+    const result = await runEnvironmentSmoke(targets[0]);
+
+    console.log(
+      parsed.values.json
+        ? JSON.stringify(result)
+        : `${result.runId}: ${result.verdict}`,
+    );
 
     return;
   }

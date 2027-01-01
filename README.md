@@ -140,7 +140,7 @@ Each run has a dedicated namespace and finite Kubernetes Jobs. The CLI writes
 JSON, JUnit and Markdown reports. Only verified PASS results return exit code
 zero. See the [lab guide](doc/soak-testing.md) for YAML scenarios, optional
 Grafana and Prometheus, chaos, status, cancellation and artifact export.
-`npm start` deploys the standalone PostgreSQL adapter to Kubernetes; it is not a local-only process. See the [Helm guide](deploy/README.md) for cluster, image and stop instructions.
+`npm start` builds and deploys PostgreSQL and the adapter to local k3d. For an existing database use `--runtime local`; for a self-contained setup without Kubernetes use `--runtime compose`. See the [environment quickstart](deploy/README.md#environment-quickstart) for setup, JSON output, monitoring and recovery.
 
 ## Running The Adapter In Development
 
