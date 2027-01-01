@@ -1,6 +1,6 @@
 # kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
 
-**Status:** M1 für lokales k3d umgesetzt und geprüft. M2–M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
+**Status:** M1 (k3d) und M2 (Docker Compose) umgesetzt und geprüft. M3–M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
 
 ## Ziel
 
@@ -136,8 +136,10 @@ Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. 
 
 ### M2 – Docker Compose
 
-- [ ] Beide Backends ohne Cluster mit denselben Befehlen betreiben. Parallele Projekte kollidieren weder bei Ports noch bei Netzwerken oder Volumes.
-- [ ] URL, Aktualisierung, Datenbestand nach `down` und gezielten Abbau wie in M1 prüfen.
+- [x] Beide Backends ohne Cluster mit denselben Befehlen betreiben. Parallele Projekte kollidieren weder bei Ports noch bei Netzwerken oder Volumes.
+- [x] URL, Aktualisierung, Datenbestand nach `down` und gezielten Abbau wie in M1 prüfen.
+
+**Abnahme M2:** Beide Backends liefen gleichzeitig mit deaktivierter Kubernetes-Konfiguration in getrennten Compose-Projekten. Der offizielle Client hat Schreiben, Lesen und Live-Subscriptions über unterschiedliche Loopback-Ports geprüft. Die ursprünglichen Ereignisse waren nach Update, Pause/Restart und `down`/`up` lesbar. Ein abgebrochenes `destroy` behielt die Volumes; nach Bestätigung verschwanden ausschließlich die Testressourcen. [Bedienung und Wiederholung](../deploy/README.md#managed-docker-compose-environments).
 
 ### M3 – Standalone
 

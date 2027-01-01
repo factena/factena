@@ -23,9 +23,16 @@ const url = execFileSync(
 ).trim();
 const endpoint = new URL(url);
 
-assert.equal(endpoint.hostname, `${name}.adapter.localhost`);
-assert.equal(endpoint.searchParams.get('tls'), 'true');
-assert.ok(endpoint.searchParams.get('tlsCaFile'));
+if (process.env.KCLI_SMOKE_RUNTIME === 'compose') {
+  assert.equal(endpoint.hostname, '127.0.0.1');
+  assert.ok(endpoint.port);
+  assert.equal(endpoint.searchParams.get('tls'), 'false');
+} else {
+  assert.equal(endpoint.hostname, `${name}.adapter.localhost`);
+  assert.equal(endpoint.searchParams.get('tls'), 'true');
+  assert.ok(endpoint.searchParams.get('tlsCaFile'));
+}
+
 const client = KurrentDBClient.connectionString(url);
 const id = existing ?? randomUUID();
 const stream = `kcli-smoke-${id}`;

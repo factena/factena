@@ -68,6 +68,29 @@ npm run stop                              # down postgres, keep data
 
 `env down example` removes the Helm release, route and leaf secret, retaining its PVC. `env destroy example` asks for the namespace name interactively before deleting the retained data. The namespace remains reserved. The shared ingress access stays available to other environments. After a hard crash inspect the Helm release and `kcli-operation` ConfigMap in the affected namespace. Never remove an operation lock while a command may still be running.
 
+### Managed Docker Compose environments
+
+Use a local Docker Engine (28+), the Compose plugin and the repo-local CLI. No Kubernetes setup, Helm, DNS configuration or development CA is required. From the repository root:
+
+```sh
+npm --prefix cli ci
+npm run --silent kcli -- env up postgres --runtime compose --name dev-pg
+npm run --silent kcli -- env up mongodb --runtime compose --name dev-mongo
+npm run --silent kcli -- env list --runtime compose
+npm run --silent kcli -- env url dev-pg
+npm run --silent kcli -- env logs dev-mongo
+npm run --silent kcli -- env stop dev-pg
+npm run --silent kcli -- env restart dev-pg
+npm run --silent kcli -- env down dev-mongo
+npm run --silent kcli -- env up dev-mongo
+```
+
+Each project has its own network and database volume. The adapter alone is published on `127.0.0.1` with an automatically assigned port, without TLS. This is for trusted development machines only. Retrieve the URL again after each start. The PostgreSQL password is generated in a dedicated credentials volume; keep it together with the database volume. MongoDB runs as an isolated, single-member replica set.
+
+`up` rebuilds from the checkout; `restart` reuses an existing container image. `down` removes containers and network but keeps data. `destroy` also removes the listed volumes after interactive confirmation. Existing projects are discovered from Docker labels even after `down`. Use different names across runtimes. If both runtimes own a name, pass `--runtime compose` or `--runtime kubernetes` explicitly. A new environment defaults to Kubernetes. `--runtime compose` skips Kubernetes discovery entirely.
+
+For an opt-in SDK check on a disposable project run `KCLI_SMOKE_RUNTIME=compose node cli/test/env-smoke.mjs dev-pg`. Repeat with the printed event ID as the last argument to verify persistence after `down` and `up`.
+
 ### Manual Helm deployments
 
 Use one release per namespace because service names are fixed. Helm examples

@@ -153,6 +153,17 @@ function resources(target: Target, name: string) {
   return { k, h, namespace, get, list, status };
 }
 
+export async function hasKubernetesEnvironment(name: string) {
+  // Discovery must not require a cluster on a Compose-only workstation.
+  const target = await clusterTarget().catch(() => undefined);
+
+  if (!target) {
+    return false;
+  }
+
+  return !!(await resources(target, name).get(`namespace/${prefix + name}`));
+}
+
 export async function administer(action: string, apply: boolean) {
   const target = await clusterTarget();
 
@@ -173,8 +184,6 @@ export async function administer(action: string, apply: boolean) {
     '-o',
     'json',
   ]);
-
-  console.log('NAME\tBACKEND\tCONTEXT\tSTATUS');
 
   for (const item of (JSON.parse(data) as { items: Resource[] }).items) {
     const name = item.metadata.name.slice(prefix.length);
