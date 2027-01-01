@@ -255,6 +255,7 @@ Prints the effective endpoint configuration and where each value came from.`,
 Usage:
   kcli ping [--json]
   kcli bench report [output-path] [--fast]
+  kcli env <setup|up|list|status|url|logs|restart|stop|down|destroy> [options]
   kcli lab <list|describe|run|status|watch|logs|report|stop|clean> [options]
   kcli trace [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions]
   kcli stream read <stream> [--from <revision>] [--limit <count>] [--json]
@@ -382,6 +383,12 @@ function getPackageJsonCandidates(): string[] {
 }
 
 export async function runProgram(argv: string[]): Promise<void> {
+  if (argv[0] === 'env') {
+    const { environment } = await import('../env/command.js');
+
+    return environment(argv.slice(1));
+  }
+
   if (argv[0] === 'lab') {
     try {
       const { lab } = await import('../lab/command.js');

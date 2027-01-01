@@ -1,5 +1,7 @@
 # kcli
 
+Manage local k3d environments with `kcli env --help` or, from the repository root, `npm run --silent kcli -- env list`. See the [setup, TLS and lifecycle guide](../deploy/README.md#managed-standalone-environments-k3d).
+
 Before the first run, [build and import both images](../deploy/README.md#images)
 on the host running k3d. A local Docker build on the CLI machine alone does
 not make the images available to a remote cluster.

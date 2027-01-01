@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adapter
+  labels: {{- include "env.adapter" . | nindent 4 }}
+spec:
+  replicas: {{ ternary 1 0 (has .Values.phase (list "ready" "drain")) }}
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "env.adapter" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "env.adapter" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      {{- if eq .Values.backend "postgres" }}
+      # Check from the adapter pod after its network policy has converged.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command: [sh, -ec]
+          args:
+            - |
+              for attempt in $(seq 1 20); do
+                pg_isready -t 2 -h database -U postgres -d kurrentdb_adapter && exit 0
+                sleep 1
+              done
+              exit 1
+      {{- end }}
+      containers:
+        - name: adapter
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: Never
+          ports:
+            - {name: grpc, containerPort: 2113}
+          readinessProbe:
+            httpGet: {port: grpc, path: /health/live}
+            periodSeconds: 3
+          env:
+            - {name: EVENT_STORE_BACKEND, value: {{ .Values.backend | quote }}}
+            {{- if eq .Values.backend "postgres" }}
+            - {name: POSTGRES_HOST, value: database}
+            {{- include "env.password" . | nindent 12 }}
+            {{- else }}
+            - {name: MONGODB_URI, value: "mongodb://database:27017/?replicaSet=rs0&w=majority&journal=true"}
+            - {name: MONGODB_DATABASE, value: kurrentdb_adapter}
+            {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adapter
+  labels: {{- include "env.adapter" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: h2c
+spec:
+  selector: {{- include "env.adapter" . | nindent 4 }}
+  ports:
+    - {name: grpc, port: 2113, targetPort: grpc}
+{{- if eq .Values.phase "ready" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: adapter
+  labels: {{- include "env.adapter" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ .Values.host | quote }}]
+      secretName: kcli-tls
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: adapter
+                port: {number: 2113}
+{{- end }}

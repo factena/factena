@@ -1,6 +1,6 @@
 # kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
 
-**Status:** Abgestimmtes Zielbild. Die Befehle und Konfigurationen beschreiben den geplanten Funktionsumfang, keine bereits verifizierte Implementierung.
+**Status:** M1 für lokales k3d umgesetzt und geprüft. M2–M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
 
 ## Ziel
 
@@ -126,11 +126,13 @@ Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. 
 
 ### M1 – Kubernetes
 
-- [ ] PostgreSQL und MongoDB parallel in k3d starten. Beide ausgegebenen URLs mit dem offiziellen Client für Schreiben, Lesen und Subscription prüfen, ohne Portweiterleitung.
-- [ ] Nach lokaler Quelländerung über `npm run start` den neuen Build, Import und tatsächlich laufenden Image-Stand nachweisen. Vorherige Daten bleiben lesbar.
-- [ ] Eine Umgebung pausieren, wieder starten und abbauen. Die zweite bleibt erreichbar. Nach erneutem `up` sind die Daten der ersten vorhanden.
-- [ ] Abbruch, fehlerhaften Import und nicht bereite Datenbank testen. Fehler sind zeitlich begrenzt, verständlich und hinterlassen einen gezielt aufräumbaren Zustand.
-- [ ] `destroy` nur an einer isolierten Testumgebung prüfen: Abbruch der Bestätigung erhält Daten; bestätigte Löschung entfernt ausschließlich eigene Ressourcen.
+- [x] PostgreSQL und MongoDB parallel in k3d starten. Beide ausgegebenen URLs mit dem offiziellen Client für Schreiben, Lesen und Subscription prüfen, ohne Portweiterleitung.
+- [x] Nach lokaler Quelländerung über `npm run start` den neuen Build, Import und tatsächlich laufenden Image-Stand nachweisen. Vorherige Daten bleiben lesbar.
+- [x] Eine Umgebung pausieren, wieder starten und abbauen. Die zweite bleibt erreichbar. Nach erneutem `up` sind die Daten der ersten vorhanden.
+- [x] Abbruch, fehlerhaften Import und nicht bereite Datenbank testen. Fehler sind zeitlich begrenzt, verständlich und hinterlassen einen gezielt aufräumbaren Zustand.
+- [x] `destroy` nur an einer isolierten Testumgebung prüfen: Abbruch der Bestätigung erhält Daten; bestätigte Löschung entfernt ausschließlich eigene Ressourcen.
+
+**Abnahme M1:** Auf `k3d-k3s-default` über die gemeinsame Loopback-Bridge zu Traefik (8443, TLS, kein `kubectl port-forward`). Offizieller Client: `node cli/test/env-smoke.mjs <name>` schreibt Testereignisse, prüft Lesen und Live-Zustellung und gibt eine ID für `node cli/test/env-smoke.mjs <name> <id>` nach einem Neustart aus. Nur auf Testdaten anwenden. Beide Backends wurden nach `down` erneut gelesen. Ein abgebrochener Build, ein absichtlich ungültiges k3d-Importziel und ein MongoDB-Readiness-Timeout ließen sich gezielt aufräumen. `destroy` löscht nach Bestätigung auch das aufbewahrte PostgreSQL-Secret, reserviert aber den leeren Namespace. Kein Nachweis für HA oder Produktionsbetrieb.
 
 ### M2 – Docker Compose
 

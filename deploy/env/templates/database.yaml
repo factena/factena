@@ -1,0 +1,122 @@
+{{- $pg := eq .Values.backend "postgres" -}}
+{{- $port := ternary 5432 27017 $pg -}}
+{{- if $pg }}
+{{- /* Passwort über down/up zusammen mit dem Datenbestand erhalten. */}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace "database-password" }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: database-password
+  labels: {{- include "env.database" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{- if $secret }}
+  password: {{ required "database-password: password fehlt" $secret.data.password | quote }}
+  {{- else }}
+  password: {{ randAlphaNum 40 | b64enc | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: database
+  labels: {{- include "env.database" . | nindent 4 }}
+spec:
+  clusterIP: None
+  {{- if not $pg }}
+  # Der eigene Replica-Set-Hostname muss vor der ersten Wahl auflösbar sein.
+  publishNotReadyAddresses: true
+  {{- end }}
+  selector: {{- include "env.database" . | nindent 4 }}
+  ports:
+    - {name: database, port: {{ $port }}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: database
+  labels: {{- include "env.database" . | nindent 4 }}
+spec:
+  serviceName: database
+  replicas: {{ ternary 0 1 (eq .Values.phase "paused") }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels: {{- include "env.database" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "env.database" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: database
+          ports:
+            - {name: database, containerPort: {{ $port }}}
+          volumeMounts:
+            - name: data
+              mountPath: {{ ternary "/var/lib/postgresql/data" "/data/db" $pg }}
+          {{- if $pg }}
+          image: postgres:16-alpine
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_DB, value: kurrentdb_adapter}
+            {{- include "env.password" . | nindent 12 }}
+          readinessProbe:
+            periodSeconds: 5
+            timeoutSeconds: 4
+            exec:
+              command:
+                - sh
+                - -ec
+                - |
+                  export PGPASSWORD="$POSTGRES_PASSWORD"
+                  test "$(psql -XAt -h 127.0.0.1 -U postgres -d "$POSTGRES_DB" -c "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'")" = t
+          {{- else }}
+          image: mongo:7.0.31
+          # mongod must resolve its saved member to this pod at startup.
+          command: [bash, -ec]
+          args:
+            - |
+              for attempt in {1..45}; do
+                if getent ahostsv4 database-0.database | awk -v ip="$(hostname -i)" '$1 == ip {found=1} END {exit !found}'; then
+                  exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all
+                fi
+                sleep 1
+              done
+              echo 'database-0.database did not resolve to this pod' >&2
+              exit 1
+          readinessProbe:
+            periodSeconds: 10
+            timeoutSeconds: 8
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - mongodb://127.0.0.1:27017/admin?directConnection=true
+                - --eval
+                - |
+                  const hello = db.hello();
+                  if (hello.setName === 'rs0' && hello.isWritablePrimary) quit(0);
+                  try {
+                    db.adminCommand({replSetGetStatus: 1});
+                  } catch (error) {
+                    if (error.code !== 94 || error.codeName !== 'NotYetInitialized') throw error;
+                    rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'database-0.database:27017'}]});
+                  }
+                  quit(1);
+          {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: {{- include "env.database" . | nindent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi

@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["backend", "phase", "image", "host"],
+  "properties": {
+    "backend": {"enum": ["postgres", "mongodb"]},
+    "phase": {"enum": ["database", "ready", "drain", "paused"]},
+    "image": {"type": "string", "pattern": "^([a-z0-9.-]+(:[0-9]+)?/)?([a-z0-9._-]+/)*[a-z0-9][a-z0-9._-]*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$"},
+    "host": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"}
+  }
+}

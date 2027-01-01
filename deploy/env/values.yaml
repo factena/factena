@@ -1,0 +1,6 @@
+# kcli setzt beim Installieren alle vier Werte im eigenen Namespace.
+backend: postgres
+image: kurrentdb-adapter:local
+host: adapter.localhost
+# ready -> drain (ohne Route) -> database (ohne Adapter) -> paused
+phase: paused

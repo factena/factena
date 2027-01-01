@@ -44,15 +44,31 @@ This starts PostgreSQL, MongoDB and KurrentDB in Kubernetes, forwards 5432,
 27017 and 2114 and starts Nest locally. Use `replicaSet=rs0&directConnection=true`
 when accessing MongoDB over the local port forward.
 
-| Command | Namespace | Stop |
-|---|---|---|
-| `npm run dev` | adapter-dev | `npm run stop -- dev` |
-| `npm start` or `npm run start:postgres` | adapter-postgres | `npm run stop` |
-| `npm run start:mongodb` | adapter-mongodb | `npm run stop -- mongodb` |
+The legacy `npm run dev` workflow uses `adapter-dev`; stop it with `npm run stop -- dev`.
 
-Standalone adapter commands forward port 2113. Ctrl+C ends local processes.
-Stop scales down cluster workloads while retaining data. Set `KUBE_NAMESPACE`
-for both start and stop to override the namespace.
+### Managed standalone environments (k3d)
+
+Install the CLI dependencies with `npm --prefix cli ci`. Use Node 26.15.1 or later in the 26.x line, Docker, k3d, kubectl, Helm 3 and OpenSSL. Select the local `k3d-k3s-default` context (or explicitly set `KCLI_CONTEXT` to the active k3d context). Use `HELM` for a non-PATH Helm binary.
+
+```sh
+node cli/dist/index.js env setup          # inspect only
+node cli/dist/index.js env setup --apply  # explicit loopback access and local CA
+npm start                                 # PostgreSQL
+npm run start:mongodb
+npm run status
+node cli/dist/index.js env url mongodb
+node cli/dist/index.js env logs mongodb
+node cli/dist/index.js env stop mongodb   # pause
+node cli/dist/index.js env restart mongodb
+npm run stop -- mongodb                   # down, keep data
+npm run stop                              # down postgres, keep data
+```
+
+`env up postgres --name example` uses a dedicated namespace `kcli-env-example` and builds from the checkout, including uncommitted adapter changes. `env up example` updates it. Use the printed connection string including `tlsCaFile` on this host. TLS protects transport; this development adapter is not for untrusted networks. Only use a trusted development cluster. Do not mix other workloads into managed namespaces.
+
+`env down example` removes the Helm release, route and leaf secret, retaining its PVC. `env destroy example` asks for the namespace name interactively before deleting the retained data. The namespace remains reserved. The shared ingress access stays available to other environments. After a hard crash inspect the Helm release and `kcli-operation` ConfigMap in the affected namespace. Never remove an operation lock while a command may still be running.
+
+### Manual Helm deployments
 
 Use one release per namespace because service names are fixed. Helm examples
 for independent environments follow.
