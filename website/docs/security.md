@@ -4,7 +4,7 @@ title: Security
 
 # Security
 
-The public listener does not authenticate or authorize clients. Anyone who can reach it can use adapter operations, including destructive operations. Bind it to loopback or a private interface, restrict access to trusted workloads, and use an authenticated gateway where access control is required. Protect the internal listener from untrusted local processes as well.
+The public listener does not authenticate or authorize clients. Anyone who can reach it can use Factena operations, including destructive operations. Bind it to loopback or a private interface, restrict access to trusted workloads, and use an authenticated gateway where access control is required. Protect the internal listener from untrusted local processes as well.
 
 ## TLS
 

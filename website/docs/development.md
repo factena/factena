@@ -9,11 +9,11 @@ Use the repository CLI, `factena`, for supported testing and tracing workflows. 
 
 ```bash
 npm ci --prefix cli
-node cli/dist/index.js lab list
-node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --cleanup
+npm run --silent factena -- lab list
+npm run --silent factena -- lab run smoke --timeout 8m --output lab-results --cleanup
 ```
 
-For the adapter's checks, run `npm run lint`, `npm run lint:security`, `npm run unittest` and `npm test`. End-to-end tests require Docker for Testcontainers. See the repository's contribution guide and laboratory guide for details.
+To check Factena, run `npm run lint`, `npm run lint:security`, `npm run unittest` and `npm test`. End-to-end tests require Docker for Testcontainers. See the repository's contribution guide and laboratory guide for details.
 
 ## Work on this site
 

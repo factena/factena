@@ -34,7 +34,7 @@ Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-c
 
 ## Install
 
-The executable is now `factena`. Update scripts and rename `kcli.config.json` to `factena.config.json` before connecting, or set `KDB_CLI_CONFIG_PATH` explicitly. Remove any previous global link with `npm unlink -g kurrentdb-adapter-cli` before linking the new package.
+Run the following commands from the repository root to install `factena` globally:
 
 ```bash
 cd cli
