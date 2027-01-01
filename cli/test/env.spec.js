@@ -27,7 +27,7 @@ test('reject unsafe or ambiguous targets before cluster access', () => {
     ['up', 'mysql', '--name', 'test'],
     ['destroy', 'postgres', '--yes'],
     ['stop', 'pg', 'extra'],
-    ['up', 'mongodb', '--runtime', 'local'],
+    ['up', 'mongodb', '--runtime', 'unsupported'],
   ]) {
     const result = invoke(...args);
 

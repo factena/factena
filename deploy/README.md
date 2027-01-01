@@ -91,6 +91,23 @@ Each project has its own network and database volume. The adapter alone is publi
 
 For an opt-in SDK check on a disposable project run `KCLI_SMOKE_RUNTIME=compose node cli/test/env-smoke.mjs dev-pg`. Repeat with the printed event ID as the last argument to verify persistence after `down` and `up`.
 
+### Standalone Node adapter with an external database
+
+Install the root and CLI dependencies (`npm ci`, `npm --prefix cli ci`). Provide a dedicated development database. The adapter initializes schema, collections and indexes at startup. Do not point it at unrelated or production data. Supply the connection in an environment variable or in the ignored repository-root `.env` (restrict permissions to the owner). Never pass credentials as CLI arguments.
+
+- PostgreSQL: `POSTGRES_URL` or `DATABASE_URL`, including database name.
+- MongoDB: `MONGODB_URI` or `DATABASE_URL`, including the replica set (`?replicaSet=rs0`) and a database path or `MONGODB_DATABASE`. Use `directConnection=true` for a single externally mapped member where appropriate. SRV discovery is also accepted.
+
+```sh
+npm run --silent kcli -- env up postgres --runtime local --name app-pg
+npm run --silent kcli -- env up mongodb --runtime local --name app-mongo
+npm run --silent kcli -- env list --runtime local
+npm run --silent kcli -- env url app-pg --runtime local
+npm run --silent kcli -- env down app-pg --runtime local
+```
+
+Explicit `--runtime local` skips Docker and cluster discovery. The adapter binds to dynamic loopback ports; use `env url` again after restart. `up` compiles from source, `restart` reuses the saved build. Both reread database configuration, which is not stored in the environment record. `logs` reports lifecycle history rather than raw database diagnostics. `destroy` is for forgetting a local adapter only, never for removing an external database.
+
 ### Manual Helm deployments
 
 Use one release per namespace because service names are fixed. Helm examples

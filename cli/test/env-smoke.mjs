@@ -23,7 +23,7 @@ const url = execFileSync(
 ).trim();
 const endpoint = new URL(url);
 
-if (process.env.KCLI_SMOKE_RUNTIME === 'compose') {
+if (['compose', 'local'].includes(process.env.KCLI_SMOKE_RUNTIME)) {
   assert.equal(endpoint.hostname, '127.0.0.1');
   assert.ok(endpoint.port);
   assert.equal(endpoint.searchParams.get('tls'), 'false');

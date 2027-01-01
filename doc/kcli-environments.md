@@ -1,6 +1,6 @@
 # kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
 
-**Status:** M1 (k3d) und M2 (Docker Compose) umgesetzt und geprüft. M3–M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
+**Status:** M1 (k3d), M2 (Docker Compose) und M3 (Standalone) umgesetzt und geprüft. M4 sowie die freie YAML-Konfiguration bleiben Zielbild. [Einrichtung und Bedienung](../deploy/README.md#managed-standalone-environments-k3d).
 
 ## Ziel
 
@@ -143,8 +143,10 @@ Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. 
 
 ### M3 – Standalone
 
-- [ ] Ohne Docker und Kubernetes gegen vorhandenes PostgreSQL sowie externes MongoDB Replica Set starten und über die ausgegebene URL testen.
-- [ ] Nach `down` ist der eigene Prozess beendet, der Port frei und die externe Datenbank weiterhin mit ihren Daten verfügbar. Veraltete Prozessdaten führen nicht zum Beenden fremder Prozesse.
+- [x] Ohne Docker und Kubernetes gegen vorhandenes PostgreSQL sowie externes MongoDB Replica Set starten und über die ausgegebene URL testen.
+- [x] Nach `down` ist der eigene Prozess beendet, der Port frei und die externe Datenbank weiterhin mit ihren Daten verfügbar. Veraltete Prozessdaten führen nicht zum Beenden fremder Prozesse.
+
+**Abnahme M3:** Beide Node-Adapter liefen unter Linux ohne Docker- oder Kubernetes-CLI im Suchpfad. Separate Testcontainer stellten nur die externen Datenbanken bereit. Der offizielle Client bestätigte Schreiben, Lesen und Live-Zustellung sowie die ursprünglichen Event-IDs nach `restart` und `down`/`up`. PID und Port wurden nach dem Abbau geprüft. Auch nach `destroy` liefen beide Datenbanken weiter. [Standalone einrichten](../deploy/README.md#standalone-node-adapter-with-an-external-database).
 
 ### M4 – Integration
 

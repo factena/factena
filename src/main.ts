@@ -141,7 +141,7 @@ export function registerProxyShutdown(
   };
 }
 
-async function bootstrap() {
+export async function bootstrap() {
   validatePublicSecurityConfiguration(process.env);
 
   // Experimental tracers are not a server-wide authentication boundary.
@@ -156,7 +156,7 @@ async function bootstrap() {
     }
   }
 
-  await startServerRuntime({
+  return startServerRuntime({
     createApp: (options) =>
       NestFactory.createMicroservice<MicroserviceOptions>(AppModule, options),
     channelOptions: internalGrpcChannelOptions(false),

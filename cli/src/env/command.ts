@@ -1,6 +1,6 @@
 export type Backend = 'mongodb' | 'postgres';
 const usage = `kcli env setup [--apply]
-kcli env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose]
+kcli env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose|local]
 kcli env list
 kcli env <status|url|logs|restart|stop|down|destroy> <name>
 
@@ -65,8 +65,26 @@ async function listEnvironments(runtime?: string) {
 
   console.log('NAME\tBACKEND\tCONTEXT\tSTATUS');
 
+  if (!runtime || runtime === 'local') {
+    const { listLocal } = await import('./local.js');
+
+    await listLocal();
+
+    if (runtime) {
+      return;
+    }
+  }
+
   if (runtime !== 'kubernetes') {
-    await listCompose(await composeNames());
+    try {
+      await listCompose(await composeNames());
+    } catch (error) {
+      if (runtime) {
+        throw error;
+      }
+
+      console.error(`Compose unavailable: ${String(error)}`);
+    }
   }
 
   if (runtime !== 'compose') {
@@ -108,6 +126,28 @@ async function namedEnvironment(
 
   const requested = action === 'up' ? backend : undefined;
 
+  if (!runtime || runtime === 'local') {
+    const { localNames, manageLocal } = await import('./local.js');
+
+    if (runtime === 'local') {
+      return manageLocal(action, name, requested);
+    }
+
+    if ((await localNames()).includes(name)) {
+      const { hasKubernetesEnvironment } = await import('./kubernetes.js');
+      const dockerNames = await composeNames().catch(() => [] as string[]);
+
+      if (
+        dockerNames.includes(name) ||
+        (await hasKubernetesEnvironment(name))
+      ) {
+        throw new Error(`Ambiguous environment ${name}; specify --runtime`);
+      }
+
+      return manageLocal(action, name, requested);
+    }
+  }
+
   if (runtime === 'compose') {
     return manageCompose(action, name, requested);
   }
@@ -145,7 +185,7 @@ function options(args: string[]) {
     } else if (
       args[i] === '--runtime' &&
       !runtime &&
-      ['compose', 'kubernetes'].includes(value)
+      ['compose', 'kubernetes', 'local'].includes(value)
     ) {
       runtime = value;
     } else {
