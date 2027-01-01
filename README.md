@@ -1,6 +1,11 @@
-# Event Store Adapter
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/brand/factena-dark.svg">
+    <img alt="Factena" src="doc/brand/factena-light.svg" width="420">
+  </picture>
+</h1>
 
-Event Store Adapter, currently in the `kurrentdb-adapter` repository, provides event storage backed by PostgreSQL by default, with an experimental MongoDB backend.
+Factena is an event store backed by PostgreSQL by default, with an experimental MongoDB backend.
 
 Its current interface implements a compatible subset of the KurrentDB/EventStore `Streams` gRPC API, so users can connect the official KurrentDB client without running a full KurrentDB node. A separate HTTP-based interface is planned alongside gRPC; it is not implemented yet.
 

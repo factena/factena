@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160"><title>Factena</title><rect width="160" height="160" fill="#0B1426"/><g transform="translate(22.4 22.4) scale(.9)"><g fill="none" stroke-width="10.6" transform="translate(7 0) skewX(-5)">
+ <path stroke="#748AFF" d="M49 61V91 M47.42 109 A21 21 0 0 1 7 101V27.5A21 21 0 0 1 49 27.5V43"/>
+ <path stroke="#37E5C0" d="M58 21H101A15.5 15.5 0 0 1 101 52H43A15.5 15.5 0 0 1 40 21.29"/>
+ <path stroke="#37E5C0" d="M58 69H83A15.5 15.5 0 0 1 83 100H43A15.5 15.5 0 0 1 40 69.29"/>
+ </g></g></svg>
