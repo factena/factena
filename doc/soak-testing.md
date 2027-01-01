@@ -1,39 +1,39 @@
-# Verteilte Tests mit kcli
+# Verteilte Tests mit factena
 
 ## Einstieg
 
 [Cluster und Images vorbereiten](../deploy/README.md). Im Repository `npm ci --prefix cli`
-ausführen. Die folgenden Beispiele verwenden `kcli` als Kurzform für
+ausführen. Die folgenden Beispiele verwenden `factena` als Kurzform für
 `node cli/dist/index.js`. Alternativ funktioniert `npm run lab -- list`.
 
 ```sh
-kcli lab list
-kcli lab describe smoke
-kcli lab run smoke --timeout 8m --output lab-results --format junit --cleanup
-kcli lab run mixed --backend postgres --clients 6 --replicas 3 --duration 2m --seed 42
-kcli lab run mongodb-chaos --monitoring
+factena lab list
+factena lab describe smoke
+factena lab run smoke --timeout 8m --output lab-results --format junit --cleanup
+factena lab run mixed --backend postgres --clients 6 --replicas 3 --duration 2m --seed 42
+factena lab run mongodb-chaos --monitoring
 ```
 
 Jeder Aufruf von `run` erstellt eine neue Umgebung im aktuellen Kubernetes-Kontext.
 Die Lauf-ID (z. B. `r-0123456789abcdef`) erscheint auf stderr. Helm startet Datenbank,
 Adapter, Toxiproxy, den lesenden Artefakt-Pod und auf Wunsch das Monitoring.
-Erst nach erfolgreichem Helm-Start erzeugt kcli die Jobs aus dem Chart.
-Alle Jobs nutzen das CLI-Image. Für Lastclients ruft Helm `kcli lab worker`
-auf, für Netzwerkstörungen `kcli lab chaos`. Die Rollen bekommen Lauf-ID,
+Erst nach erfolgreichem Helm-Start erzeugt factena die Jobs aus dem Chart.
+Alle Jobs nutzen das CLI-Image. Für Lastclients ruft Helm `factena lab worker`
+auf, für Netzwerkstörungen `factena lab chaos`. Die Rollen bekommen Lauf-ID,
 Profil, Teilnehmerzahl und Zeitlimits über Umgebungsvariablen. Die
 Worker melden ihre Bereitschaft über das gemeinsame Volume. Alle warten auf
 die vollständige Teilnehmerzahl. Jeder Job hat `backoffLimit: 0` und ein Zeitlimit
-von Laufdauer plus 240 Sekunden, auch wenn kcli abstürzt.
+von Laufdauer plus 240 Sekunden, auch wenn factena abstürzt.
 
 ## Lauf untersuchen
 
 ```sh
-kcli lab status r-0123456789abcdef
-kcli lab watch r-0123456789abcdef
-kcli lab logs r-0123456789abcdef
-kcli lab report r-0123456789abcdef --format markdown
-kcli lab stop r-0123456789abcdef
-kcli lab clean r-0123456789abcdef
+factena lab status r-0123456789abcdef
+factena lab watch r-0123456789abcdef
+factena lab logs r-0123456789abcdef
+factena lab report r-0123456789abcdef --format markdown
+factena lab stop r-0123456789abcdef
+factena lab clean r-0123456789abcdef
 ```
 
 Ohne ID muss genau ein verwalteter Lauf existieren. `clean` verlangt immer die ID.
@@ -100,7 +100,7 @@ Die Detailjournale werden separat gesichert.
 | 3 | DEGRADED | Verifikation abgeschlossen, aber z. B. vorübergehend unklare Schreibvorgänge |
 | 4 | ERROR | Konfigurations- oder Infrastrukturfehler |
 
-Ein erfolgreicher Kubernetes-Job allein genügt nicht. kcli prüft Lauf-ID, Client-ID,
+Ein erfolgreicher Kubernetes-Job allein genügt nicht. factena prüft Lauf-ID, Client-ID,
 eindeutiges Ergebnis und Verifikationsstatus. Die Worker protokollieren Schreibversuche
 vor dem Append im Ledger, gleichen unklare Antworten per Readback und exakter Revision
 ab und prüfen die Reihenfolge und Identität der Events. Ein nachträglich gefundenes

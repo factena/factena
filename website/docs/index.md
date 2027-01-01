@@ -4,9 +4,9 @@ title: Introduction
 slug: /
 ---
 
-# Event Store Adapter
+# Factena
 
-Event Store Adapter provides event storage backed by PostgreSQL by default; an experimental MongoDB backend is available as an opt-in.
+Factena provides event storage backed by PostgreSQL by default; an experimental MongoDB backend is available as an opt-in.
 
 ## Client interfaces
 

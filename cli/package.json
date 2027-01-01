@@ -1,11 +1,11 @@
 {
-  "name": "kurrentdb-adapter-cli",
+  "name": "factena-cli",
   "version": "0.1.0",
   "private": true,
-  "description": "Developer CLI/TUI for working with KurrentDB-compatible endpoints",
+  "description": "Factena CLI and TUI for event streams and development environments",
   "type": "module",
   "bin": {
-    "kcli": "dist/index.js"
+    "factena": "dist/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-lab-assets.mjs",

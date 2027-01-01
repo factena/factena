@@ -16,7 +16,7 @@ test('environment help describes lifecycle without cluster access', () => {
   const result = invoke('--help');
 
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /kcli env up/);
+  assert.match(result.stdout, /factena env up/);
   assert.match(result.stdout, /destroy/);
 });
 

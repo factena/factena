@@ -4,14 +4,14 @@ import { Cluster, locate, namespace, type Run } from './cluster.js';
 import { publish, type Report } from './report.js';
 import { list, load, seconds } from './scenario.js';
 
-const help = `kcli lab list
-kcli lab describe NAME
-kcli lab run smoke --env NAME [--json]  (writes to an existing k3d lab for 30s)
-kcli lab run NAME [--backend postgres|mongodb] [--clients N] [--replicas N]
+const help = `factena lab list
+factena lab describe NAME
+factena lab run smoke --env NAME [--json]  (writes to an existing k3d lab for 30s)
+factena lab run NAME [--backend postgres|mongodb] [--clients N] [--replicas N]
   [--duration 2m] [--seed N] [--monitoring] [--timeout 10m] [--cleanup]
   [--output DIRECTORY] [--format json|junit|markdown]
-kcli lab status|watch|logs|report|stop|clean [RUN_ID]
-kcli lab worker|chaos  (Kubernetes Job entry points configured via environment)
+factena lab status|watch|logs|report|stop|clean [RUN_ID]
+factena lab worker|chaos  (Kubernetes Job entry points configured via environment)
 clean permanently deletes the run namespace and its volumes.`;
 
 type Output = { format: string; output?: string };

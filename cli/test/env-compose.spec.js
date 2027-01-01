@@ -8,7 +8,7 @@ const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
 test('compose services publish only the adapter on dynamic loopback', () => {
   for (const backend of ['postgres', 'mongodb']) {
-    const doc = definition('trial', backend, 'kurrentdb-adapter:trial');
+    const doc = definition('trial', backend, 'factena:trial');
 
     assert.deepEqual(doc.services.adapter.ports, ['127.0.0.1::2113']);
     assert.equal(doc.services.database.ports, undefined);

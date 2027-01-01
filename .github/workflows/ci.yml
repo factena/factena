@@ -92,9 +92,9 @@ jobs:
           echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
       - name: Build and load images
         run: |
-          docker build -t kurrentdb-adapter:local .
-          docker build -f cli/Dockerfile --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t kcli:local .
-          kind load docker-image --name lab kurrentdb-adapter:local kcli:local
+          docker build -t factena:local .
+          docker build -f cli/Dockerfile --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t factena-cli:local .
+          kind load docker-image --name lab factena:local factena-cli:local
       - name: Run lab smoke scenario
         id: smoke
         # kind-action deletes the disposable cluster after artifact collection.

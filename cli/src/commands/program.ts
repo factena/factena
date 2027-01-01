@@ -299,7 +299,7 @@ async function runClientProgram(argv: string[]): Promise<void> {
   }
 
   if (group.startsWith('-')) {
-    throw new CliError(`Unknown option '${group}'. Use kcli --help.`, 2);
+    throw new CliError(`Unknown option '${group}'. Use factena --help.`, 2);
   }
 
   if (group === 'test' && action !== 'compare') {
@@ -360,7 +360,7 @@ async function runClientProgram(argv: string[]): Promise<void> {
     return;
   }
 
-  throw new CliError(`Unsupported command: ${parsed.positionals.join(' ')}. Use kcli --help.`, 2);
+  throw new CliError(`Unsupported command: ${parsed.positionals.join(' ')}. Use factena --help.`, 2);
 }
 
 async function runStreamCommand(
@@ -571,7 +571,7 @@ async function runSmokeTest({ positionals, json }: ParsedArgs): Promise<void> {
   const action = positionals[1]?.startsWith('-') ? undefined : positionals[1];
 
   if (action && !['append', 'read', 'subscribe'].includes(action)) {
-    throw new CliError('Unknown test command. Use kcli test --help.', 2);
+    throw new CliError('Unknown test command. Use factena test --help.', 2);
   }
 
   const args = positionals.slice(action ? 2 : 1);

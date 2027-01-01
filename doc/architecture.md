@@ -1,4 +1,4 @@
-# Adapter architecture
+# Factena architecture
 
 ## 1. Introduction and goals
 
@@ -12,7 +12,7 @@ The adapter exposes KurrentDB's protobuf/gRPC contract. Its positions are synthe
 
 ```mermaid
 flowchart LR
-    Client["KurrentDB client / kcli"] --> Listener["Public TCP listener"]
+    Client["KurrentDB client / factena"] --> Listener["Public TCP listener"]
     Listener --> Grpc["NestJS gRPC controllers"]
     Listener --> Probes["HTTP health and compatibility endpoints"]
     Grpc --> Backend["EventStoreBackend"]

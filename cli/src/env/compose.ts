@@ -394,8 +394,8 @@ export async function manageCompose(
   )?.image;
   const image =
     action === 'up'
-      ? `kurrentdb-adapter:kcli-${randomUUID()}`
-      : (previous ?? 'kurrentdb-adapter:unused');
+      ? `factena:env-${randomUUID()}`
+      : (previous ?? 'factena:unused');
   const doc = JSON.stringify(definition(name, backend, image));
   const compose = (...args: string[]) =>
     run(
@@ -425,7 +425,7 @@ export async function manageCompose(
   }
 
   if (action === 'restart' && !previous) {
-    throw new Error(`Run kcli env up ${name} first`);
+    throw new Error(`Run factena env up ${name} first`);
   }
 
   await docker(['compose', 'version']);
@@ -449,7 +449,7 @@ export async function manageCompose(
     );
 
     throw new Error(
-      `${id}: ${String(error)}\n${redact(detail)}\nInspect: kcli env logs ${name}; clean up: kcli env down ${name}`,
+      `${id}: ${String(error)}\n${redact(detail)}\nInspect: factena env logs ${name}; clean up: factena env down ${name}`,
     );
   } finally {
     await docker(['rm', '-v', handle]);
@@ -495,7 +495,7 @@ export async function manageCompose(
             image,
             imageId: expected,
           },
-          `${name}: ready (${backend}, compose)\nImage: ${image} ${expected}\nConnection: ${url}\nStop: kcli env down ${name}`,
+          `${name}: ready (${backend}, compose)\nImage: ${image} ${expected}\nConnection: ${url}\nStop: factena env down ${name}`,
         );
       }
 

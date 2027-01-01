@@ -1,7 +1,7 @@
 # Optionale Dienste nur in der Phase ready; lab enthält Monitoring.
 addons: none
 backend: postgres
-image: kurrentdb-adapter:local
+image: factena:local
 host: adapter.localhost
 # ready -> drain (ohne Route) -> database (ohne Adapter) -> paused
 phase: paused

@@ -1,7 +1,7 @@
 {
-  "name": "kurrentdb-adapter",
+  "name": "factena",
   "version": "0.2.0",
-  "description": "",
+  "description": "Factena event store with PostgreSQL and MongoDB backends",
   "author": "",
   "private": true,
   "license": "MIT",
@@ -13,7 +13,7 @@
     "start": "npm --prefix cli run --silent dev -- env up postgres",
     "stop": "node deploy/stop.cjs",
     "status": "npm --prefix cli run --silent dev -- env list",
-    "kcli": "npm --prefix cli run --silent dev --",
+    "factena": "npm --prefix cli run --silent dev --",
     "start:postgres": "npm --prefix cli run --silent dev -- env up postgres",
     "start:mongodb": "npm --prefix cli run --silent dev -- env up mongodb",
     "lab": "npm --prefix cli run dev -- lab",

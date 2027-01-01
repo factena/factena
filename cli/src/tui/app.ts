@@ -1,7 +1,7 @@
 import type { BackendClient } from '../domain/backend.js';
 
 export async function runTui(backend: BackendClient, stream: string): Promise<void> {
-  console.log('kcli TUI');
+  console.log('Factena TUI');
   console.log(`stream=${stream}`);
   console.log('Listening for events. Press Ctrl+C to exit.');
 

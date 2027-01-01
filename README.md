@@ -5,9 +5,13 @@
   </picture>
 </h1>
 
+**Store facts. Derive state.**
+
 Factena is an event store backed by PostgreSQL by default, with an experimental MongoDB backend.
 
 Its current interface implements a compatible subset of the KurrentDB/EventStore `Streams` gRPC API, so users can connect the official KurrentDB client without running a full KurrentDB node. A separate HTTP-based interface is planned alongside gRPC; it is not implemented yet.
+
+Use `npm run --silent factena -- --help` from the repository root after installing the dependencies. The [Factena CLI](cli/README.md#install) replaces `kcli`; update scripts and move any `kcli.config.json` to `factena.config.json` before connecting.
 
 Read the [arc42 architecture overview](doc/architecture.md) for the request flow, MongoDB global ordering, and design trade-offs.
 

@@ -1,9 +1,9 @@
 import { collect, emit, heading, jsonOutput, type Addons } from './output.js';
 export type Backend = 'mongodb' | 'postgres';
-const usage = `kcli env setup [--apply]
-kcli env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose|local] [--monitoring|--lab] [--json]
-kcli env list [--runtime <runtime>] [--json]
-kcli env <status|url|logs|restart|stop|down|destroy> <name>
+const usage = `factena env setup [--apply]
+factena env up <postgres|mongodb|existing-name> [--name <name>] [--runtime kubernetes|compose|local] [--monitoring|--lab] [--json]
+factena env list [--runtime <runtime>] [--json]
+factena env <status|url|logs|restart|stop|down|destroy> <name>
 
 Use --runtime to select a provider explicitly. stop pauses, down retains data, destroy requires confirmation.`;
 

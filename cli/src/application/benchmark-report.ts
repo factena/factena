@@ -512,7 +512,7 @@ function createHtmlReport(report: BenchmarkReport): string {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KurrentDB Benchmark Report</title>
+    <title>Factena Benchmark Report</title>
     <style>
       body { font-family: Inter, Arial, sans-serif; margin: 24px; color: #0f172a; background: #f8fafc; }
       h1, h2 { margin-bottom: 8px; }
@@ -525,7 +525,7 @@ function createHtmlReport(report: BenchmarkReport): string {
     </style>
   </head>
   <body>
-    <h1>KurrentDB Benchmark</h1>
+    <h1>Factena Benchmark</h1>
     <p class="meta" id="meta"></p>
     <div id="overview" class="card"></div>
     <div id="details"></div>

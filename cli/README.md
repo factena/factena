@@ -1,16 +1,16 @@
-# kcli
+# Factena CLI
 
-Manage k3d, Docker Compose and standalone Node environments with `kcli env --help` or, from the repository root, `npm run --silent kcli -- env list`. See the [setup, TLS and lifecycle guide](../deploy/README.md#managed-standalone-environments-k3d).
+Manage k3d, Docker Compose and standalone Node environments with `factena env --help` or, from the repository root, `npm run --silent factena -- env list`. See the [setup, TLS and lifecycle guide](../deploy/README.md#managed-standalone-environments-k3d).
 
 Before the first run, [build and import both images](../deploy/README.md#images)
 on the host running k3d. A local Docker build on the CLI machine alone does
 not make the images available to a remote cluster.
 
-Use `kcli lab list`, `kcli lab describe smoke` and `kcli lab run smoke --cleanup`
+Use `factena lab list`, `factena lab describe smoke` and `factena lab run smoke --cleanup`
 for distributed tests. See [lab commands and scenarios](../doc/soak-testing.md).
 
 The CLI build bundles the YAML scenarios and worker profiles. After editing
-them, run `npm run build` in this directory. The [kcli image](../deploy/README.md#images)
+them, run `npm run build` in this directory. The [factena image](../deploy/README.md#images)
 runs both Job roles. Helm supplies their environment and shared artifact volume.
 
 Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-compatible endpoint.
@@ -34,6 +34,8 @@ Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-c
 
 ## Install
 
+The executable is now `factena`. Update scripts and rename `kcli.config.json` to `factena.config.json` before connecting, or set `KDB_CLI_CONFIG_PATH` explicitly. Remove any previous global link with `npm unlink -g kurrentdb-adapter-cli` before linking the new package.
+
 ```bash
 cd cli
 npm install
@@ -43,13 +45,13 @@ npm link
 After that, the command is available as:
 
 ```bash
-kcli ping
+factena ping
 ```
 
 To remove the global link later:
 
 ```bash
-npm unlink -g kurrentdb-adapter-cli
+npm unlink -g factena-cli
 ```
 
 The CLI has its own `package.json` and should be installed and tooled from `cli/`, independent of the adapter's root package.
@@ -65,7 +67,7 @@ kurrentdb://127.0.0.1:2113?tls=false
 Configuration sources for the default endpoint, in order of precedence:
 
 1. Environment variable: `KDB_CONNECTION`
-2. Config file: `kcli.config.json` with `connectionString`
+2. Config file: `factena.config.json` with `connectionString`
 3. Built-in default: `kurrentdb://127.0.0.1:2113?tls=false`
 
 Example config file:
@@ -76,18 +78,18 @@ Example config file:
 }
 ```
 
-For `kcli test compare`, set a second endpoint with `KDB_COMPARE_CONNECTION` or `compareConnectionString`.
+For `factena test compare`, set a second endpoint with `KDB_COMPARE_CONNECTION` or `compareConnectionString`.
 
 To inspect the effective configuration and its sources:
 
 ```bash
-kcli config show
-kcli config show --json
+factena config show
+factena config show --json
 ```
 
 ## Trace logging and sensitive data
 
-`kcli trace` logs protocol metadata, not HTTP targets, headers, bodies, raw
+`factena trace` logs protocol metadata, not HTTP targets, headers, bodies, raw
 wire previews, decoded gRPC bodies, or HTTP/2 GOAWAY debug data, at either info
 or debug verbosity. The legacy `--suppress-http1-headers` and
 `--suppress-http1-bodies` flags are accepted for compatibility but are now
@@ -114,15 +116,15 @@ The proxy is a development diagnostic, not a hardened production network boundar
 ### Ping
 
 ```bash
-kcli ping
+factena ping
 ```
 
 ### Benchmark report
 
 ```bash
-kcli bench report
-kcli bench report --fast
-kcli bench report dist/benchmark
+factena bench report
+factena bench report --fast
+factena bench report dist/benchmark
 ```
 
 This writes JSON and HTML reports to the current working directory by default.
@@ -154,14 +156,14 @@ These workloads are not a general performance or durability comparison.
 ### Stream read
 
 ```bash
-kcli stream read my-stream --from 0 --limit 20
-kcli stream read my-stream --json
+factena stream read my-stream --from 0 --limit 20
+factena stream read my-stream --json
 ```
 
 ### Stream append
 
 ```bash
-kcli stream append my-stream \
+factena stream append my-stream \
   --type user-created \
   --data '{"userId":"u-1","name":"Alice"}' \
   --metadata '{"source":"cli"}' \
@@ -171,22 +173,22 @@ kcli stream append my-stream \
 You can also read JSON from files or stdin:
 
 ```bash
-kcli stream append my-stream --type user-created --data @event.json
-cat event.json | kcli stream append my-stream --type user-created --data -
+factena stream append my-stream --type user-created --data @event.json
+cat event.json | factena stream append my-stream --type user-created --data -
 ```
 
 ### Stream tail
 
 ```bash
-kcli stream tail my-stream
+factena stream tail my-stream
 ```
 
 ### Focused tests
 
 ```bash
-kcli test append
-kcli test read
-kcli test subscribe
+factena test append
+factena test read
+factena test subscribe
 ```
 
 The subscription smoke test starts at `START`, not at numeric revision `0`.
@@ -194,7 +196,7 @@ In a differential test, KurrentDB delivered events *after* an explicit revision
 while the MongoDB adapter also delivered that revision. This mismatch remains
 unresolved; a passing smoke test does not prove subscription cursor parity.
 The smoke test has no built-in deadline, so use an external timeout in automated
-runs, for example `timeout 15s kcli test subscribe`. Run only against disposable
+runs, for example `timeout 15s factena test subscribe`. Run only against disposable
 endpoints: the focused tests create streams and do not remove them.
 
 The standalone CLI lockfile currently resolves client 1.1.1. A separate test of
@@ -210,7 +212,7 @@ release.
 ### Compare current endpoint vs another endpoint
 
 ```bash
-kcli test compare --stream my-stream
+factena test compare --stream my-stream
 ```
 
 This compares event id/type/revision/position/data/metadata/ordering between the default endpoint and the compare endpoint.
@@ -218,8 +220,8 @@ This compares event id/type/revision/position/data/metadata/ordering between the
 ### Config inspection
 
 ```bash
-kcli config show
-kcli config show --json
+factena config show
+factena config show --json
 ```
 
 This prints the effective default endpoint, the optional compare endpoint, and where each value came from.
@@ -227,7 +229,7 @@ This prints the effective default endpoint, the optional compare endpoint, and w
 ### TUI
 
 ```bash
-kcli tui --stream my-stream
+factena tui --stream my-stream
 ```
 
 ## Scripts
@@ -235,7 +237,7 @@ kcli tui --stream my-stream
 - `npm run build` compile to `dist`
 - `npm run dev -- <command>` build and run CLI locally
 - `npm run bench:report` build and run the benchmark report workflow
-- `npm link` expose the built CLI as the global `kcli` command
+- `npm link` expose the built CLI as the global `factena` command
 - `npm run test` run automated tests
 - `npm run lint` run ESLint on CLI source
 - `npm run typecheck` run TypeScript without emitting files

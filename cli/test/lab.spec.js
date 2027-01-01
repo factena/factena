@@ -17,18 +17,18 @@ test('reports blocked init and app images without flagging ordinary startup', ()
   });
   const status = {
     initContainerStatuses: [waiting('adapter:local', 'ImagePullBackOff')],
-    containerStatuses: [waiting('kcli:local', 'ErrImagePull')],
+    containerStatuses: [waiting('factena-cli:local', 'ErrImagePull')],
   };
   const message = imageIssues([{ status }, { status }]);
 
   assert.match(message, /ImagePullBackOff \(adapter:local\)/);
-  assert.match(message, /ErrImagePull \(kcli:local\)/);
-  assert.equal(message.match(/kcli:local/g).length, 1);
+  assert.match(message, /ErrImagePull \(factena-cli:local\)/);
+  assert.equal(message.match(/factena-cli:local/g).length, 1);
   assert.equal(
     imageIssues([
       {
         status: {
-          containerStatuses: [waiting('kcli:local', 'ContainerCreating')],
+          containerStatuses: [waiting('factena-cli:local', 'ContainerCreating')],
         },
       },
     ]),

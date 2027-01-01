@@ -1,6 +1,6 @@
 # Contributing
 
-This document is for contributors working on `kurrentdb-adapter`.
+This document is for contributors working on `factena`.
 
 User-facing adapter information lives in [README.md](README.md).
 
@@ -31,7 +31,7 @@ npm ci --prefix cli
 | `npm run unittest` | Runs the adapter and CLI unit tests. |
 | `npm run test:mutation` | Runs StrykerJS with the BatchAppend, group commit, and scavenge safety unit suites. |
 | `npm run test:mutation:targeted` | Runs the curated contract and safety mutations using Jest and Docker. |
-| `npm run bench` | Runs the kcli benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
+| `npm run bench` | Runs the factena benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
 | `npm run lint:file-size` | Checks the 5,500-token limit per code file using `o200k_base`. |
 | `npm run format` | Formats the adapter TypeScript sources and tests with Oxfmt. Add `-- --check` to check formatting. |
 | `npm run lint` | Checks adapter formatting with Oxfmt and lints the adapter and CLI with Oxlint. |
@@ -82,7 +82,7 @@ PostgreSQL without building the adapter image.
 Build and run the compiled adapter with `npx --no-install nest build`
 and `node dist/main.js`.
 
-Run the repo-local [kcli](cli) with `npm --prefix cli run dev -- ping`.
+Run the repo-local [factena](cli) with `npm --prefix cli run dev -- ping`.
 
 Regenerate the Nest/ts-proto interfaces and typed gRPC helpers from the
 protobuf sources in `proto/Grpc`.

@@ -1,7 +1,7 @@
 # Scoped MongoDB primary stepdown for a lab run
 
-This is a manual, one-shot companion to a running kcli lab, not a scheduler and
-not part of the kcli report. It does not create, stop or delete a run. Start and
+This is a manual, one-shot companion to a running factena lab, not a scheduler and
+not part of the factena report. It does not create, stop or delete a run. Start and
 observe the desired run separately; do not use `--cleanup` if its resources and
 journals must be preserved. Select the stepdown time explicitly during the load
 phase. Run from the repository root on the machine with kubectl access:
@@ -27,7 +27,7 @@ The local JSON records UTC timestamps, pod and namespace UIDs, active Job names,
 replica-set status, request response and observed primary. A `confirmed` outcome
 requires an OK response, a different observed primary and an active client Job
 afterwards. Job activity is not proof of actual successful operations at the
-instant of stepdown; inspect worker journals/metrics and kcli's final report to
+instant of stepdown; inspect worker journals/metrics and factena's final report to
 establish load and data correctness. A confirmed failover alone is not a soak PASS.
 The script does not check or modify other namespaces, and Kubernetes cannot make
 its preflight checks and exec atomic: avoid concurrent namespace/pod replacement,

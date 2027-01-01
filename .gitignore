@@ -3,6 +3,10 @@
 /node_modules
 /build
 
+# Local connection settings
+factena.config.json
+kcli.config.json
+
 # Logs
 logs
 *.log
