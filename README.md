@@ -13,6 +13,8 @@ Its current interface implements a compatible subset of the KurrentDB/EventStore
 
 After installing the dependencies, run `npm run --silent factena -- --help` from the repository root. See the [Factena CLI guide](cli/README.md#install) for installation and configuration.
 
+See the [backend readiness assessment](doc/backend-readiness.md) for verified behavior, known gaps and proposed release criteria.
+
 Read the [arc42 architecture overview](doc/architecture.md) for the request flow, MongoDB global ordering, and design trade-offs.
 
 Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.md).
