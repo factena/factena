@@ -1,0 +1,149 @@
+# kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
+
+**Status:** Abgestimmtes Zielbild. Die Befehle und Konfigurationen beschreiben den geplanten Funktionsumfang, keine bereits verifizierte Implementierung.
+
+## Ziel
+
+Nach einmaliger Einrichtung startet ein Befehl eine erreichbare Umgebung mit dem aktuellen Adapter. Ein weiterer baut sie gezielt wieder ab. Das Terminal bleibt frei. Niemand muss Portweiterleitungen verwalten oder beim Beenden wissen, wie die Umgebung gestartet wurde.
+
+Ausgangspunkt: [deploy/run.cjs](../deploy/run.cjs) ruft Helm ohne vorherigen Image-Build oder k3d-Import auf, wartet bis zu acht Minuten und hält anschließend Portweiterleitungen offen. Der bisherige Stopp setzt `paused=true`. Künftig sind Pausieren und Abbau getrennte Aktionen.
+
+## Bedienung
+
+```bash
+# Kubernetes: einmalige Einrichtung, danach parallele Umgebungen
+kcli env setup
+kcli env up postgres
+kcli env up mongodb
+
+# Docker Compose ohne Cluster
+kcli env up postgres --runtime compose --name comparison
+kcli env up mongodb --runtime compose --name benchmark
+
+# Nur den Adapter als lokalen Prozess, vorhandene DB über DATABASE_URL
+kcli env up postgres --runtime local --name myapp
+
+# Betrieb über den Namen der Umgebung
+kcli env list
+kcli env status mongodb
+kcli env logs mongodb
+kcli env url mongodb
+kcli env restart mongodb
+kcli env stop mongodb
+kcli env up mongodb
+kcli env down mongodb
+kcli env destroy mongodb
+```
+
+Ohne `--name` dient der Profilname als Umgebungsname. Mehrere Instanzen desselben Backends erhalten eigene Namen. Ein bestehender Name darf nicht stillschweigend auf eine andere Runtime, einen anderen Cluster oder ein anderes Backend zeigen. `list` zeigt Name, Backend, Runtime und tatsächlichen Zustand. `url` liefert die Client-URL ohne Begleittext oder Zugangsdaten.
+
+## Start und Aktualisierung
+
+1. Konfiguration auflösen, Ziel und Eigentümerschaft prüfen. Nur die für die gewählte Runtime nötigen Werkzeuge voraussetzen.
+2. Für Container den aktuellen Arbeitsstand mit Build-Cache bauen. Auch nicht eingecheckte Änderungen berücksichtigen. Dem Ergebnis einen eindeutigen Image-Tag geben. Bei k3d vor dem Rollout in den Zielcluster importieren. Lokal den Adapter direkt bauen und als verwalteten Node.js-Prozess starten.
+3. Verwaltete Datenbank bereitstellen und Betriebsbereitschaft prüfen. Bei MongoDB ein Replica Set initialisieren und auf einen schreibbaren Primary warten. Bei externer Datenbank nur Verbindung und Voraussetzungen prüfen.
+4. Adapter ausrollen, tatsächlich laufende Version prüfen und Endpunkt ermitteln. Die ausgegebene URL mit dem offiziellen `@kurrent/kurrentdb-client` vom Host aus über einen lesenden Aufruf prüfen. Ein laufender Pod allein genügt nicht.
+5. Runtime, Backend, Ziel, Client-URL und passenden Abbaubefehl ausgeben. Das Kommando endet; laufende Logs gibt es nur auf ausdrücklichen Aufruf.
+
+Jede Phase zeigt Fortschritt und hat ein Zeitlimit. Bei Fehlern: betroffene Phase, bereinigte Diagnose, verbleibende Ressourcen und nächster sinnvoller Befehl. Kein stiller Rückfall auf ein altes Image oder einen Port-Forward. Ein erneutes `up` aktualisiert dieselbe Umgebung ohne Datenverlust. Nach Abbruch müssen `status`, `up` und `down` auch mit teilweise erstellten Ressourcen umgehen können.
+
+## Lebenszyklus und Daten
+
+- **`stop`** pausiert den Betrieb. Infrastruktur und Daten bleiben erhalten. `up` nimmt die Umgebung wieder in Betrieb.
+- **`restart`** startet die vorhandene Umgebung mit ihrer bisherigen Konfiguration neu. Für einen neuen Quellstand dient `up`.
+- **`down`** beendet den Adapter kontrolliert und entfernt die eigenen Laufzeitressourcen einschließlich Routen und verwalteter Datenbankprozesse. Persistente Daten bleiben für das nächste `up` unter demselben Namen erhalten.
+- **`destroy`** zeigt vorab Ziel und betroffene eigene Speicherressourcen. Erst nach ausdrücklicher Bestätigung entfernt es auch diese Daten. Das muss auch nach `down` möglich sein.
+
+Zuerst Lastgeneratoren und neue Anfragen stoppen, dann laufende Adapterarbeit abschließen und Verbindungen schließen. Erst danach die verwaltete Datenbank beenden. Das tatsächliche Ende prüfen. Bei unbestätigtem Shutdown keinen Erfolg melden. Andere Umgebungen, gemeinsam genutzte Infrastruktur und externe Datenbanken bleiben unangetastet. Insbesondere darf das Löschen eines Namespace bei `down` keine aufbewahrten Volumes mitlöschen.
+
+## Erreichbarkeit
+
+**Kubernetes:** `kcli env setup` prüft Traefik, die Erreichbarkeit des k3d-Loadbalancers vom Host, Namensauflösung und Zertifikatsvertrauen. Beim untersuchten Cluster war nur der Kubernetes-API-Port veröffentlicht. Änderungen an Cluster, Portfreigaben oder Vertrauensspeicher erst nach Freigabe. Keine automatische Neuerstellung eines bestehenden Clusters.
+
+Je Umgebung eine eigene Route über den gemeinsamen Ingress. Beispiel: `kurrentdb://mongodb.adapter.localhost:8443`. TLS mit vertrauenswürdiger Entwicklungs-CA vom Client bis Traefik, gRPC über HTTP/2 und bei unverschlüsseltem internem Adapter h2c zum Dienst. Keine abgeschaltete Zertifikatsprüfung. Lange Subscriptions über die tatsächliche Route testen. Grafana und Labor erhalten bei Bedarf eigene, je Umgebung eindeutige Hosts.
+
+**Compose und lokal:** automatisch zugewiesene Loopback-Ports ohne separaten Proxy. Keine Veröffentlichung ins LAN oder Internet als Standard. Die tatsächlich geprüfte URL ist maßgeblich, nicht eine fest angenommene Portnummer.
+
+## Konfiguration und Architektur
+
+Optionale `kcli.yaml` im Repository, Beispiel:
+
+```yaml
+defaults:
+  runtime: kubernetes
+  backend: postgres
+  build: auto
+
+kubernetes:
+  context: k3d-k3s-default
+  domain: adapter.localhost
+  ingress: traefik
+
+environments:
+  postgres:
+    backend: postgres
+  mongodb:
+    backend: mongodb
+  local-dev:
+    runtime: local
+    backend: postgres
+    database:
+      external: true
+      urlFromEnv: DATABASE_URL
+```
+
+Damit startet `kcli env up local-dev` nur den Adapter. Geheimnisse gehören weder in die versionierte Konfiguration noch in Statusdaten, Prozessargumente oder Logs.
+
+Ein gemeinsamer **Environment Manager** löst Profile auf, koordiniert Start und Abbau und verwaltet die Zuordnung von Namen zu Ressourcen. Drei Provider setzen denselben Lebenszyklus um:
+
+- **Kubernetes:** Helm-Release und Namespace je Umgebung, k3d-Image-Import, Traefik-Routen und getrennt verwalteter persistenter Speicher.
+- **Compose:** eigenes Projekt mit isoliertem Netzwerk und benannten Volumes je Umgebung.
+- **Local:** eigener Node.js-Prozess mit überprüfbarer Prozessidentität und externer Datenbank. Keine Abhängigkeit von Docker oder Kubernetes.
+
+Build, Verbindungsprüfung, Endpunktermittlung und Ausgabe nutzen gemeinsame Komponenten. Lokale Zustandsdaten dienen der Zuordnung, nicht als Beweis für laufende Ressourcen. Vor Aktionen mit Kubernetes, Docker oder dem Betriebssystem abgleichen. Bei widersprüchlicher Identität abbrechen statt fremde Ressourcen zu verändern.
+
+## Integration und Testlabor
+
+```bash
+kcli env up mongodb                 # Adapter und Datenbank
+kcli env up mongodb --monitoring    # zusätzlich Monitoring
+kcli env up mongodb --lab           # vollständiges Labor, zunächst ohne Last
+kcli test --env mongodb
+kcli trace --env mongodb
+kcli env list --json
+```
+
+`kcli env` stellt die Umgebung bereit. `kcli lab` steuert Testszenarien, Last und Chaos ausschließlich auf ausdrücklichen Aufruf. `--json` liefert strukturierte Ergebnisse für Skripte und Agenten; Fortschrittsmeldungen bleiben davon getrennt.
+
+Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. Eine global installierte `kcli` darf nicht nötig sein.
+
+- `npm run start` → `kcli env up postgres`
+- `npm run start:mongodb` → `kcli env up mongodb`
+- `npm run stop` → `kcli env down postgres` (bewusst vollständiger Abbau statt Pause)
+- `npm run status` → `kcli env list`
+
+## Meilensteine und Abnahme
+
+### M1 – Kubernetes
+
+- [ ] PostgreSQL und MongoDB parallel in k3d starten. Beide ausgegebenen URLs mit dem offiziellen Client für Schreiben, Lesen und Subscription prüfen, ohne Portweiterleitung.
+- [ ] Nach lokaler Quelländerung über `npm run start` den neuen Build, Import und tatsächlich laufenden Image-Stand nachweisen. Vorherige Daten bleiben lesbar.
+- [ ] Eine Umgebung pausieren, wieder starten und abbauen. Die zweite bleibt erreichbar. Nach erneutem `up` sind die Daten der ersten vorhanden.
+- [ ] Abbruch, fehlerhaften Import und nicht bereite Datenbank testen. Fehler sind zeitlich begrenzt, verständlich und hinterlassen einen gezielt aufräumbaren Zustand.
+- [ ] `destroy` nur an einer isolierten Testumgebung prüfen: Abbruch der Bestätigung erhält Daten; bestätigte Löschung entfernt ausschließlich eigene Ressourcen.
+
+### M2 – Docker Compose
+
+- [ ] Beide Backends ohne Cluster mit denselben Befehlen betreiben. Parallele Projekte kollidieren weder bei Ports noch bei Netzwerken oder Volumes.
+- [ ] URL, Aktualisierung, Datenbestand nach `down` und gezielten Abbau wie in M1 prüfen.
+
+### M3 – Standalone
+
+- [ ] Ohne Docker und Kubernetes gegen vorhandenes PostgreSQL sowie externes MongoDB Replica Set starten und über die ausgegebene URL testen.
+- [ ] Nach `down` ist der eigene Prozess beendet, der Port frei und die externe Datenbank weiterhin mit ihren Daten verfügbar. Veraltete Prozessdaten führen nicht zum Beenden fremder Prozesse.
+
+### M4 – Integration
+
+- [ ] `test` und `trace` finden per `--env` den richtigen Endpunkt. Maschinenlesbare Ausgaben lassen sich ohne Logfilter verarbeiten.
+- [ ] Standardstart enthält keine Labordienste. Monitoring und Labor sind gezielt zuschaltbar. Nach Start oder Neustart läuft keine unbeauftragte Last.
+- [ ] Schnellstart für alle Runtimes, npm-Kurzbefehle und Wiederanlauf nach Fehlern aus einem frischen Checkout prüfen und dokumentieren.
