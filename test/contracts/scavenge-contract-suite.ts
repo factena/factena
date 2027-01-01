@@ -77,6 +77,14 @@ export function registerScavengeContractSuite(
         { type: 'booking-completed', data: { step: 3 } },
       ]);
 
+      if (backend.supportsRestart) {
+        await backend.restart();
+        expect(await readAllEventsForStream(backend, streamName)).toEqual([
+          { type: 'booking-confirmed', data: { step: 2 } },
+          { type: 'booking-completed', data: { step: 3 } },
+        ]);
+      }
+
       const appendResult = await backend.getClient().appendToStream(
         streamName,
         jsonEvent({
