@@ -237,7 +237,7 @@ export async function manage(
 
   if (!ns && (action !== 'up' || !requested)) {
     throw new Error(
-      `Unknown environment ${name}. Use kcli env up postgres|mongodb [--name ...]`,
+      `Unknown environment ${name}. Use factena env up postgres|mongodb [--name ...]`,
     );
   }
 
@@ -502,13 +502,13 @@ export async function manage(
       let image = previous;
 
       if (action === 'up') {
-        image = `kurrentdb-adapter:kcli-${randomUUID()}`;
+        image = `factena:env-${randomUUID()}`;
         step(`Building ${image}`);
         await run('docker', ['build', '-t', image, '.'], 300000);
         const images = [image];
 
         if (addons === 'lab') {
-          const worker = image.replace('kurrentdb-adapter:', 'kcli:');
+          const worker = image.replace('factena:', 'factena-cli:');
 
           step(`Building idle lab worker ${worker}`);
           await run(
@@ -523,7 +523,10 @@ export async function manage(
         await run('k3d', ['image', 'import', ...images, '-c', cluster], 180000);
       }
 
-      if (!image || !/^kurrentdb-adapter:kcli-[0-9a-f-]{36}$/.test(image)) {
+      if (
+        !image ||
+        !/^(?:factena:env-|kurrentdb-adapter:kcli-)[0-9a-f-]{36}$/.test(image)
+      ) {
         throw new Error('No verified image; run up');
       }
 
@@ -619,7 +622,7 @@ export async function manage(
           imageId: running.imageID,
           ...details,
         },
-        `${name}: ready (${backend}, ${context}/${namespace})\nImage: ${image} ${running.imageID}\nConnection: ${url(name)}${details.grafana ? `\nGrafana: ${details.grafana}\nPrometheus: ${details.prometheus}` : ''}\nStop: kcli env down ${name}`,
+        `${name}: ready (${backend}, ${context}/${namespace})\nImage: ${image} ${running.imageID}\nConnection: ${url(name)}${details.grafana ? `\nGrafana: ${details.grafana}\nPrometheus: ${details.prometheus}` : ''}\nStop: factena env down ${name}`,
       );
     }
   } catch (error) {
@@ -628,7 +631,7 @@ export async function manage(
     );
 
     throw new Error(
-      `${phase}: ${String(error)}\n${pods}\nInspect: kcli env status ${name} / kcli env logs ${name}; clean up: kcli env down ${name}`,
+      `${phase}: ${String(error)}\n${pods}\nInspect: factena env status ${name} / factena env logs ${name}; clean up: factena env down ${name}`,
     );
   } finally {
     await guard();

@@ -1,5 +1,5 @@
 apiVersion: v2
 name: kcli-env
-description: Einzelne kcli-Entwicklungsumgebung für k3d
+description: Einzelne Factena-Entwicklungsumgebung für k3d
 version: 0.1.0
 type: application

@@ -1,4 +1,4 @@
-# kcli env – Entwicklungsumgebungen für den KurrentDB-Adapter
+# factena env – Entwicklungsumgebungen für Factena
 
 **Status:** M1–M4 umgesetzt und geprüft. Die freie YAML-Konfiguration ist ein separater Entwurf, kein implementiertes Dateiformat. [Einrichtung und Bedienung](../deploy/README.md#environment-quickstart).
 
@@ -12,27 +12,27 @@ Ausgangspunkt: [deploy/run.cjs](../deploy/run.cjs) ruft Helm ohne vorherigen Ima
 
 ```bash
 # Kubernetes: einmalige Einrichtung, danach parallele Umgebungen
-kcli env setup
-kcli env up postgres
-kcli env up mongodb
+factena env setup
+factena env up postgres
+factena env up mongodb
 
 # Docker Compose ohne Cluster
-kcli env up postgres --runtime compose --name comparison
-kcli env up mongodb --runtime compose --name benchmark
+factena env up postgres --runtime compose --name comparison
+factena env up mongodb --runtime compose --name benchmark
 
 # Nur den Adapter als lokalen Prozess, vorhandene DB über DATABASE_URL
-kcli env up postgres --runtime local --name myapp
+factena env up postgres --runtime local --name myapp
 
 # Betrieb über den Namen der Umgebung
-kcli env list
-kcli env status mongodb
-kcli env logs mongodb
-kcli env url mongodb
-kcli env restart mongodb
-kcli env stop mongodb
-kcli env up mongodb
-kcli env down mongodb
-kcli env destroy mongodb
+factena env list
+factena env status mongodb
+factena env logs mongodb
+factena env url mongodb
+factena env restart mongodb
+factena env stop mongodb
+factena env up mongodb
+factena env down mongodb
+factena env destroy mongodb
 ```
 
 Ohne `--name` dient der Profilname als Umgebungsname. Mehrere Instanzen desselben Backends erhalten eigene Namen. Ein bestehender Name darf nicht stillschweigend auf eine andere Runtime, einen anderen Cluster oder ein anderes Backend zeigen. `list` zeigt Name, Backend, Runtime und tatsächlichen Zustand. `url` liefert die Client-URL ohne Begleittext oder Zugangsdaten.
@@ -58,7 +58,7 @@ Zuerst Lastgeneratoren und neue Anfragen stoppen, dann laufende Adapterarbeit ab
 
 ## Erreichbarkeit
 
-**Kubernetes:** `kcli env setup` prüft Traefik, die Erreichbarkeit des k3d-Loadbalancers vom Host, Namensauflösung und Zertifikatsvertrauen. Beim untersuchten Cluster war nur der Kubernetes-API-Port veröffentlicht. Änderungen an Cluster, Portfreigaben oder Vertrauensspeicher erst nach Freigabe. Keine automatische Neuerstellung eines bestehenden Clusters.
+**Kubernetes:** `factena env setup` prüft Traefik, die Erreichbarkeit des k3d-Loadbalancers vom Host, Namensauflösung und Zertifikatsvertrauen. Beim untersuchten Cluster war nur der Kubernetes-API-Port veröffentlicht. Änderungen an Cluster, Portfreigaben oder Vertrauensspeicher erst nach Freigabe. Keine automatische Neuerstellung eines bestehenden Clusters.
 
 Je Umgebung eine eigene Route über den gemeinsamen Ingress. Beispiel: `kurrentdb://mongodb.adapter.localhost:8443`. TLS mit vertrauenswürdiger Entwicklungs-CA vom Client bis Traefik, gRPC über HTTP/2 und bei unverschlüsseltem internem Adapter h2c zum Dienst. Keine abgeschaltete Zertifikatsprüfung. Lange Subscriptions über die tatsächliche Route testen. Grafana und Labor erhalten bei Bedarf eigene, je Umgebung eindeutige Hosts.
 
@@ -66,7 +66,7 @@ Je Umgebung eine eigene Route über den gemeinsamen Ingress. Beispiel: `kurrentd
 
 ## Konfiguration und Architektur
 
-Optionale `kcli.yaml` im Repository, Beispiel:
+Optionale `factena.yaml` im Repository, Beispiel:
 
 ```yaml
 defaults:
@@ -92,7 +92,7 @@ environments:
       urlFromEnv: DATABASE_URL
 ```
 
-Damit startet `kcli env up local-dev` nur den Adapter. Geheimnisse gehören weder in die versionierte Konfiguration noch in Statusdaten, Prozessargumente oder Logs.
+Damit startet `factena env up local-dev` nur den Adapter. Geheimnisse gehören weder in die versionierte Konfiguration noch in Statusdaten, Prozessargumente oder Logs.
 
 Ein gemeinsamer **Environment Manager** löst Profile auf, koordiniert Start und Abbau und verwaltet die Zuordnung von Namen zu Ressourcen. Drei Provider setzen denselben Lebenszyklus um:
 
@@ -105,22 +105,22 @@ Build, Verbindungsprüfung, Endpunktermittlung und Ausgabe nutzen gemeinsame Kom
 ## Integration und Testlabor
 
 ```bash
-kcli env up mongodb                 # Adapter und Datenbank
-kcli env up mongodb --monitoring    # zusätzlich Monitoring
-kcli env up mongodb --lab           # vollständiges Labor, zunächst ohne Last
-kcli test --env mongodb
-kcli trace --env mongodb
-kcli env list --json
+factena env up mongodb                 # Adapter und Datenbank
+factena env up mongodb --monitoring    # zusätzlich Monitoring
+factena env up mongodb --lab           # vollständiges Labor, zunächst ohne Last
+factena test --env mongodb
+factena trace --env mongodb
+factena env list --json
 ```
 
-`kcli env` stellt die Umgebung bereit. `kcli lab` steuert Testszenarien, Last und Chaos ausschließlich auf ausdrücklichen Aufruf. `--json` liefert strukturierte Ergebnisse für Skripte und Agenten; Fortschrittsmeldungen bleiben davon getrennt.
+`factena env` stellt die Umgebung bereit. `factena lab` steuert Testszenarien, Last und Chaos ausschließlich auf ausdrücklichen Aufruf. `--json` liefert strukturierte Ergebnisse für Skripte und Agenten; Fortschrittsmeldungen bleiben davon getrennt.
 
-Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. Eine global installierte `kcli` darf nicht nötig sein.
+Die npm-Skripte delegieren ohne eigene Deployment-Logik an die repo-lokale CLI. Eine global installierte `factena` darf nicht nötig sein.
 
-- `npm run start` → `kcli env up postgres`
-- `npm run start:mongodb` → `kcli env up mongodb`
-- `npm run stop` → `kcli env down postgres` (bewusst vollständiger Abbau statt Pause)
-- `npm run status` → `kcli env list`
+- `npm run start` → `factena env up postgres`
+- `npm run start:mongodb` → `factena env up mongodb`
+- `npm run stop` → `factena env down postgres` (bewusst vollständiger Abbau statt Pause)
+- `npm run status` → `factena env list`
 
 ## Meilensteine und Abnahme
 

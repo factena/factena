@@ -36,7 +36,7 @@ test('prints command-specific help for stream append', async () => {
     console.log = originalLog;
   }
 
-  assert.match(output.join('\n'), /kcli stream append <stream>/);
+  assert.match(output.join('\n'), /factena stream append <stream>/);
   assert.match(output.join('\n'), /--data <json\|@file\|->/);
 });
 

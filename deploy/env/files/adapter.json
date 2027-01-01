@@ -1,6 +1,6 @@
 {
   "uid": "kcli-adapter",
-  "title": "KurrentDB Adapter",
+  "title": "Factena",
   "schemaVersion": 39,
   "refresh": "5s",
   "time": {"from": "now-15m", "to": "now"},

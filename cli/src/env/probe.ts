@@ -8,7 +8,7 @@ async function probe(url: string) {
   const client = KurrentDBClient.connectionString(url);
 
   try {
-    const events = client.readStream(`kcli-health-${randomUUID()}`, {
+    const events = client.readStream(`factena-health-${randomUUID()}`, {
       maxCount: 1,
     });
 

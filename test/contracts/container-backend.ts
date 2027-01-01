@@ -17,7 +17,7 @@ import {
 import { ScavengeCapableBackend } from './contract-test-context';
 
 const DEFAULT_POSTGRES_IMAGE = 'postgres:16-alpine';
-const DEFAULT_ADAPTER_IMAGE = 'kurrentdb-adapter:local';
+const DEFAULT_ADAPTER_IMAGE = 'factena:local';
 const DEFAULT_GRPC_PORT = 2113;
 const NETWORK_ALIAS = 'postgres';
 

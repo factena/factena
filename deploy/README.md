@@ -7,20 +7,20 @@ Run commands from the repository root. Set `HELM` if Helm is outside PATH.
 
 ## Images
 
-For a standalone adapter build the first image. The lab uses the same kcli
+For a standalone adapter build the first image. The lab uses the same factena
 image for workload and chaos Jobs. Run the controlling CLI on the host with
 Helm, kubectl and a kubeconfig. The Job image needs no cluster credentials.
 Run the import on the Docker host managing k3d. Use your actual cluster name.
 
 ```sh
-docker build -t kurrentdb-adapter:local .
-docker build -f cli/Dockerfile -t kcli:local .
-docker run --rm kcli:local lab list
-k3d image import -c k3s-default kurrentdb-adapter:local kcli:local
+docker build -t factena:local .
+docker build -f cli/Dockerfile -t factena-cli:local .
+docker run --rm factena-cli:local lab list
+k3d image import -c k3s-default factena:local factena-cli:local
 ```
 
 Alternatively use registry images with unique tags. Set `LAB_ADAPTER_IMAGE` and
-`LAB_WORKER_IMAGE` for kcli or set `images.adapter` and `images.worker` in Helm.
+`LAB_WORKER_IMAGE` for factena or set `images.adapter` and `images.worker` in Helm.
 The development scenario uses only public images.
 
 ## GitHub Actions
@@ -48,16 +48,16 @@ The legacy `npm run dev` workflow uses `adapter-dev`; stop it with `npm run stop
 
 ### Environment quickstart
 
-From a fresh checkout use Node 26.15.1 or later in the 26.x line. Run `npm ci` and `npm --prefix cli ci`. The latter builds the project CLI. Substitute `node cli/dist/index.js` for `kcli` below, or use `npm run --silent kcli --` to rebuild it before a command. No global installation is needed.
+From a fresh checkout use Node 26.15.1 or later in the 26.x line. Run `npm ci` and `npm --prefix cli ci`. The latter builds the project CLI. Substitute `node cli/dist/index.js` for `factena` below, or use `npm run --silent factena --` to rebuild it before a command. No global installation is needed.
 
 ```sh
 # Local: set POSTGRES_URL for a dedicated existing development database first.
-kcli env up postgres --runtime local --name app-pg
+factena env up postgres --runtime local --name app-pg
 # Compose: managed database with a separate volume. No kubectl needed.
-kcli env up mongodb --runtime compose --name dev-mongo
+factena env up mongodb --runtime compose --name dev-mongo
 # k3d: check the context and explicitly enable the shared loopback ingress once.
-kcli env setup
-kcli env setup --apply
+factena env setup
+factena env setup --apply
 npm start
 npm run start:mongodb
 npm run status
@@ -65,21 +65,21 @@ npm run stop -- mongodb
 npm run stop
 ```
 
-Use a different name for each environment. Use `--runtime` to avoid discovery on other runtimes or disambiguate duplicate names. `kcli env url NAME` probes the endpoint before printing it. Resolve the URL again after an update or restart.
+Use a different name for each environment. Use `--runtime` to avoid discovery on other runtimes or disambiguate duplicate names. `factena env url NAME` probes the endpoint before printing it. Resolve the URL again after an update or restart.
 
 ```sh
-kcli env list --json
-kcli env status dev-mongo --json
-kcli test --env dev-mongo --json
-kcli test read --env dev-mongo --json
-kcli trace --env dev-mongo --proxy-port 2213
+factena env list --json
+factena env status dev-mongo --json
+factena test --env dev-mongo --json
+factena test read --env dev-mongo --json
+factena trace --env dev-mongo --proxy-port 2213
 ```
 
 For automation, `env list --json` outputs an array, other `env` actions one object. Progress and unavailable-provider notices go to stderr. Check the exit code: failed environment commands return a JSON error, not a default endpoint. Use `npm run --silent status -- --json` to keep npm banners out of stdout. Bare `test --env` checks connectivity; run `test read`, `test append` and `test subscribe` only on disposable data because they write events. Trace is a foreground diagnostic proxy, not part of environment startup. With `--json` it emits newline-delimited objects. Its local listener speaks plaintext; the upstream connection to Traefik verifies the development CA and hostname.
 
 #### Recovery
 
-- If startup fails, inspect `kcli env status NAME` and `kcli env logs NAME` and retain the failing phase from stderr. For a failed first start with no saved environment, repeat the original `up` command and options after correcting the cause.
+- If startup fails, inspect `factena env status NAME` and `factena env logs NAME` and retain the failing phase from stderr. For a failed first start with no saved environment, repeat the original `up` command and options after correcting the cause.
 - Local: correct the database URL, permissions or replica set, then run `up` again. Never stop an unknown PID manually on the basis of a stale file.
 - Compose: check the local daemon and image availability. After `stop`, use `restart`; after `down`, use `up` to reconnect to the retained volume. Kubernetes: check the intended context, `env setup`, image import and readiness events. `down` removes only runtime resources. Do not use `destroy` as a repair step.
 
@@ -111,15 +111,15 @@ Use a local Docker Engine (28+), the Compose plugin and the repo-local CLI. No K
 
 ```sh
 npm --prefix cli ci
-npm run --silent kcli -- env up postgres --runtime compose --name dev-pg
-npm run --silent kcli -- env up mongodb --runtime compose --name dev-mongo
-npm run --silent kcli -- env list --runtime compose
-npm run --silent kcli -- env url dev-pg
-npm run --silent kcli -- env logs dev-mongo
-npm run --silent kcli -- env stop dev-pg
-npm run --silent kcli -- env restart dev-pg
-npm run --silent kcli -- env down dev-mongo
-npm run --silent kcli -- env up dev-mongo
+npm run --silent factena -- env up postgres --runtime compose --name dev-pg
+npm run --silent factena -- env up mongodb --runtime compose --name dev-mongo
+npm run --silent factena -- env list --runtime compose
+npm run --silent factena -- env url dev-pg
+npm run --silent factena -- env logs dev-mongo
+npm run --silent factena -- env stop dev-pg
+npm run --silent factena -- env restart dev-pg
+npm run --silent factena -- env down dev-mongo
+npm run --silent factena -- env up dev-mongo
 ```
 
 Each project has its own network and database volume. The adapter alone is published on `127.0.0.1` with an automatically assigned port, without TLS. This is for trusted development machines only. Retrieve the URL again after each start. The PostgreSQL password is generated in a dedicated credentials volume; keep it together with the database volume. MongoDB runs as an isolated, single-member replica set.
@@ -136,11 +136,11 @@ Install the root and CLI dependencies (`npm ci`, `npm --prefix cli ci`). Provide
 - MongoDB: `MONGODB_URI` or `DATABASE_URL`, including the replica set (`?replicaSet=rs0`) and a database path or `MONGODB_DATABASE`. Use `directConnection=true` for a single externally mapped member where appropriate. SRV discovery is also accepted.
 
 ```sh
-npm run --silent kcli -- env up postgres --runtime local --name app-pg
-npm run --silent kcli -- env up mongodb --runtime local --name app-mongo
-npm run --silent kcli -- env list --runtime local
-npm run --silent kcli -- env url app-pg --runtime local
-npm run --silent kcli -- env down app-pg --runtime local
+npm run --silent factena -- env up postgres --runtime local --name app-pg
+npm run --silent factena -- env up mongodb --runtime local --name app-mongo
+npm run --silent factena -- env list --runtime local
+npm run --silent factena -- env url app-pg --runtime local
+npm run --silent factena -- env down app-pg --runtime local
 ```
 
 Explicit `--runtime local` skips Docker and cluster discovery. The adapter binds to dynamic loopback ports; use `env url` again after restart. `up` compiles from source, `restart` reuses the saved build. Both reread database configuration, which is not stored in the environment record. `logs` reports lifecycle history rather than raw database diagnostics. `destroy` is for forgetting a local adapter only, never for removing an external database.
@@ -148,12 +148,12 @@ Explicit `--runtime local` skips Docker and cluster discovery. The adapter binds
 ### Monitoring and lab on k3d
 
 ```sh
-kcli env up postgres --name demo --monitoring
-kcli env up demo --lab --json
-kcli lab run smoke --env demo --json  # explicit 30-second write workload
-kcli env restart demo                 # still idle, no automatic rerun
-kcli env up demo                      # back to adapter and database only
-kcli env down demo
+factena env up postgres --name demo --monitoring
+factena env up demo --lab --json
+factena lab run smoke --env demo --json  # explicit 30-second write workload
+factena env restart demo                 # still idle, no automatic rerun
+factena env up demo                      # back to adapter and database only
+factena env down demo
 ```
 
 `--monitoring` provides Prometheus and a Grafana viewer under `/prometheus/` and `/grafana/` on the same TLS host. `--lab` also builds and imports the current CLI worker image, starts two idle workers and an internal Toxiproxy with no faults. Both flags are Kubernetes-only and mutually exclusive. `restart` retains the selection; `up` without either flag removes it. No generator or fault injection starts automatically. The opt-in smoke command runs one bounded mixed worker against this environment via Toxiproxy. Use only disposable test data. Other `lab run` scenarios retain their isolated run namespaces, not the named adapter's database. Monitoring and worker artifacts are ephemeral. Use the `caFile` from JSON output to trust the local issuer for HTTPS requests; no global certificate store is modified.
@@ -172,7 +172,7 @@ helm upgrade --install adapter deploy -n dev --create-namespace -f deploy/scenar
 helm upgrade --install adapter deploy -n lab --create-namespace -f deploy/scenarios/soak.yaml -f deploy/scenarios/monitoring.yaml --wait
 ```
 
-The last command installs idle infrastructure. Use [kcli lab](../doc/soak-testing.md)
+The last command installs idle infrastructure. Use [factena lab](../doc/soak-testing.md)
 for actual workloads. It creates a separate namespace per run, installs the
 same chart, then renders and submits the Job manifests once services are ready.
 The caller needs namespace create/get/list/label/delete and permissions for the
@@ -229,7 +229,7 @@ Grafana allows anonymous viewing. MongoDB, the reference node, Toxiproxy and
 the adapter are unauthenticated. PostgreSQL uses a public test password.
 Keep deployments private.
 
-Each claim requests `storage.size` (kcli variable `LAB_VOLUME_SIZE`, default 2Gi).
+Each claim requests `storage.size` (factena variable `LAB_VOLUME_SIZE`, default 2Gi).
 The artifact volume must be shared between workers. With multiple nodes use a
 shared filesystem and `LAB_ARTIFACTS_ACCESS_MODE=ReadWriteMany`, or ensure
 workers share a node. Allow sufficient space for database and journal growth.

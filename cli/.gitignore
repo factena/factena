@@ -3,6 +3,7 @@ dist/
 
 # Local CLI backend configuration
 kcli.config.json
+factena.config.json
 
 # Logs and diagnostics
 *.log

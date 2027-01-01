@@ -135,8 +135,8 @@ export class Cluster {
       adapter: { replicas: plan.replicas, env: { LOG_LEVEL: 'warn' } },
       lab: plan.lab,
       images: {
-        adapter: process.env.LAB_ADAPTER_IMAGE ?? 'kurrentdb-adapter:local',
-        worker: process.env.LAB_WORKER_IMAGE ?? 'kcli:local',
+        adapter: process.env.LAB_ADAPTER_IMAGE ?? 'factena:local',
+        worker: process.env.LAB_WORKER_IMAGE ?? 'factena-cli:local',
       },
       storage: {
         artifactsAccessMode:

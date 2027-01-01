@@ -19,7 +19,7 @@ data:
       volumes:
         - {name: config, configMap: {name: toxiproxy}}
 {{ include "env.addon" $worker }}
-          image: {{ printf "kcli:%s" (last (splitList ":" .Values.image)) | quote }}
+          image: {{ printf "%s:%s" (ternary "kcli" "factena-cli" (hasPrefix "kurrentdb-adapter:kcli-" .Values.image)) (last (splitList ":" .Values.image)) | quote }}
           imagePullPolicy: Never
           # Do not invoke either lab entry point, including after a restart.
           command: [node, -e, "setInterval(() => {}, 60000)"]

@@ -1,7 +1,7 @@
 const { spawnSync } = require('node:child_process');
 
 const inProcess = process.env.E2E_BACKEND === 'dev';
-const image = process.env.ADAPTER_TEST_IMAGE ?? 'kurrentdb-adapter:local';
+const image = process.env.ADAPTER_TEST_IMAGE ?? 'factena:local';
 
 if (!inProcess && !process.env.ADAPTER_TEST_IMAGE) {
   const build = spawnSync('docker', ['build', '--tag', image, '.'], {

@@ -119,10 +119,10 @@ async function main() {
     const [smokeCode] = await within(
       once(smoke, 'exit'),
       20_000,
-      'kcli ping did not settle',
+      'factena ping did not settle',
     );
     if (smokeCode !== 0)
-      throw new Error(`kcli ping failed with code ${smokeCode}`);
+      throw new Error(`factena ping failed with code ${smokeCode}`);
     reader = KurrentDBClient.connectionString(connection);
     for (let index = 0; index < workers; index++)
       clients.push(KurrentDBClient.connectionString(connection));

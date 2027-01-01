@@ -9,10 +9,10 @@
 - Use repo-local paths and relative references in docs, comments, and skills.
 - Do not use global filesystem paths such as `C:\Users\...` in repo content unless the user explicitly asks for them.
 - This repo is a NestJS gRPC adapter that exposes the KurrentDB/EventStore `Streams` service.
-- The repo-local CLI `kcli` should be the default tool for agent-led testing, tracing, and debugging when it covers the workflow.
+- The repo-local CLI `factena` should be the default tool for agent-led testing, tracing, and debugging when it covers the workflow.
 - If testing, tracing, or debugging a behavior feels awkward through the current CLI, prefer proposing or implementing CLI improvements instead of reaching immediately for one-off scripts or lower-level tooling.
-- Persistence is backed by PostgreSQL in [src/postgres-event-store.service.ts](c:/Users/User/source/repos/kurrentdb-adapter/src/postgres-event-store.service.ts).
-- E2E coverage is in [test/streams.e2e-spec.ts](c:/Users/User/source/repos/kurrentdb-adapter/test/streams.e2e-spec.ts) and uses Testcontainers with Docker.
+- Persistence is backed by PostgreSQL in [src/postgres/postgres-event-store.service.ts](src/postgres/postgres-event-store.service.ts).
+- E2E coverage is in [test/streams.e2e-spec.ts](test/streams.e2e-spec.ts) and uses Testcontainers with Docker.
 
 ## Readable conditions
 
@@ -30,7 +30,7 @@
 
 - `Append` should be handled via `@GrpcStreamCall`, not the earlier buffered observable approach.
 - Using Nest's `@GrpcStreamMethod` path caused a deadlock with client-stream append handling.
-- The current direct stream/callback implementation in [src/streams.controller.ts](c:/Users/User/source/repos/kurrentdb-adapter/src/streams.controller.ts) is the stable version that passed e2e tests.
+- The current direct stream/callback implementation in [src/streams/streams.controller.ts](src/streams/streams.controller.ts) is the stable version that passed e2e tests.
 
 - Wrong expected version currently works by returning an `AppendResp.wrongExpectedVersion` payload, not by throwing a gRPC error.
 - The Kurrent client expects that response shape for append failures.

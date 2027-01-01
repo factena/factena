@@ -23,7 +23,7 @@ export interface ConfigInspection {
   defaultEndpoint: ConfigValueInfo;
 }
 
-const DEFAULT_CONFIG_FILE = 'kcli.config.json';
+const DEFAULT_CONFIG_FILE = 'factena.config.json';
 const DEFAULT_CONNECTION_STRING = 'kurrentdb://127.0.0.1:2113?tls=false';
 
 type ConfigFileLoad = {

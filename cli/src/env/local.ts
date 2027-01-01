@@ -34,7 +34,7 @@ async function directory() {
     (process.getuid &&
       (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
   ) {
-    throw new Error('Unsafe kcli state directory');
+    throw new Error('Unsafe factena state directory');
   }
 }
 
@@ -427,7 +427,7 @@ async function launch(
         url: url(port),
         pid: live.pid,
       },
-      `${name}: ready (${state.backend}, local, PID ${live.pid})\nConnection: ${url(port)}\nStop: kcli env down ${name}`,
+      `${name}: ready (${state.backend}, local, PID ${live.pid})\nConnection: ${url(port)}\nStop: factena env down ${name}`,
     );
   } catch (cause) {
     if (child.connected) {

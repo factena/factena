@@ -280,7 +280,7 @@ export async function setup(cluster: string, apply: boolean): Promise<void> {
       : ' und Projekt-CA';
 
     throw new Error(
-      `${bridge} auf Loopback:8443${missing} fehlt. kcli env setup --apply`,
+      `${bridge} auf Loopback:8443${missing} fehlt. factena env setup --apply`,
     );
   }
 
@@ -347,7 +347,7 @@ export async function setup(cluster: string, apply: boolean): Promise<void> {
     }
   } else {
     if (!lstatSync(caPath(), { throwIfNoEntry: false })) {
-      throw new Error('Projekt-CA fehlt. kcli env setup --apply');
+      throw new Error('Projekt-CA fehlt. factena env setup --apply');
     }
 
     await checkCA(dirname(caPath()));

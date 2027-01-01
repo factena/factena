@@ -5,7 +5,7 @@ title: Development and testing
 
 # Development and testing
 
-Use the repository CLI, `kcli`, for supported testing and tracing workflows. The test laboratory creates isolated Kubernetes workloads and produces reports. Prepare the cluster and images as described in the repository deployment guide before running a scenario.
+Use the repository CLI, `factena`, for supported testing and tracing workflows. The test laboratory creates isolated Kubernetes workloads and produces reports. Prepare the cluster and images as described in the repository deployment guide before running a scenario.
 
 ```bash
 npm ci --prefix cli
