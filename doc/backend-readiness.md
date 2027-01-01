@@ -2,9 +2,9 @@
 
 **Analyse vom 01.01.2027 · Stand `0b23bc43cd` · Keine Produktionsfreigabe.**
 
-Die gemeinsamen Stream-Operationen funktionieren im getesteten Ausschnitt. Die Treiber sind noch nicht austauschbar: Bei einem bereits bestätigten Write kann dieselbe Wiederholung je nach Backend als Erfolg oder Revisionskonflikt zurückkommen. Daneben melden einige RPCs Erfolg ohne Wirkung. Ein vollständiger öffentlicher Zugriffsschutz fehlt bei beiden.
+Die gemeinsamen Stream-Operationen funktionieren im getesteten Ausschnitt. Die Treiber sind noch nicht austauschbar: Bei einem bereits bestätigten Write kann dieselbe Wiederholung je nach Backend als Erfolg oder Revisionskonflikt zurückkommen. Die ursprünglich beobachteten RPC-Scheinerfolge sind unter BR01 korrigiert. Ein vollständiger öffentlicher Zugriffsschutz fehlt bei beiden.
 
-## Direkter Vergleich
+## Direkter Vergleich zum Analysestand
 
 Node 26.15.1, offizieller Client 1.1.1, Nest-gRPC im Testprozess, echte Wegwerfcontainer mit PostgreSQL 16 bzw. MongoDB 7 (ein Replica-Set-Mitglied). **34 identische Fälle pro Backend bestanden, 68 erfolgreiche Ausführungen.** Abgleich nach Suite und Testtitel, nicht nur Anzahl. 6 Fälle je Backend bewusst nicht ausgeführt (Delete, Tombstone und Lesen eines tombstonierten Streams). Kein Test der öffentlichen Proxy-/TLS-Schicht, von HA oder von KurrentDB in diesem Lauf.
 
@@ -38,16 +38,26 @@ E2E_BACKEND=dev node --experimental-vm-modules node_modules/jest/bin/jest.js \
 
 ## Abnahmematrix
 
-[Quelldaten und Testnamen](backend-readiness.json). Die BR-IDs bezeichnen vorgeschlagene Anforderungen; `-A` ist der jeweilige offene Abnahmetest für beide Backends. P0 zuerst bearbeiten, P1 Semantik, P2 Betriebsnachweise. Alle gehören vor der Freigabe geprüft. Quellen sind Implementierungs- und Testhinweise, nicht automatisch Nachweise bestandener Tests. Keine Aussage über die Vollständigkeit fremder APIs.
+[Quelldaten und Testnamen](backend-readiness.json). Die BR-IDs bezeichnen vorgeschlagene Anforderungen; `-A` ist der jeweilige Abnahmetest für beide Backends. P0 zuerst bearbeiten, P1 Semantik, P2 Betriebsnachweise. Alle gehören vor der Freigabe geprüft. Quellen sind Implementierungs- und Testhinweise, nicht automatisch Nachweise bestandener Tests. Keine Aussage über die Vollständigkeit fremder APIs.
 
 ### BR01 · Ehrliche gRPC-Funktionsliste (P0)
 
-- **PostgreSQL:** Persistent Create protokolliert und gibt {} zurück. Discovery listet Gruppenfunktionen.
-- **MongoDB:** Gruppenfunktionen gefiltert, Create explizit abgelehnt. Operations.Shutdown protokolliert nur, wie bei PostgreSQL.
-- **Entscheidung:** Persistente Gruppen für 1.0 implementieren oder bei beiden ausschließen? Reguläre Stream-Abos bleiben im Kern.
-- [ ] **BR01-A** Discovery und direkte RPCs am öffentlichen Server vergleichen. Nicht implementierte Methoden nie anbieten und direkt mit UNIMPLEMENTED ablehnen. Bei unterstützten Methoden die Wirkung nach Neustart belegen.
+- **PostgreSQL:** 10 angekündigte Methoden einschließlich StartScavenge und StopScavenge. Unbekannte lokale Job-ID: NOT_FOUND.
+- **MongoDB:** 8 angekündigte Methoden in der Standardkonfiguration. Beide Scavenging-RPCs sind standardmäßig deaktiviert und werden nur mit expliziter unsicherer Freigabe angeboten.
+- **Entscheidung:** Persistente Gruppen werden derzeit nicht angeboten. Reguläre Stream-Abos bleiben unterstützt. Eine spätere Implementierung ist nicht Teil von BR01.
+- [x] **BR01-A** Discovery und direkte RPCs am öffentlichen Server vergleichen. Nicht implementierte Methoden nie anbieten und direkt mit UNIMPLEMENTED ablehnen. Bei unterstützten Methoden die Wirkung nach Neustart belegen.
 
-Belege: [server-features.controller.ts:99](../src/server-features/server-features.controller.ts#L99), [persistent-subscriptions.controller.ts:39](../src/persistent-subscriptions/persistent-subscriptions.controller.ts#L39), [persistent-subscriptions.controller.ts:175](../src/persistent-subscriptions/persistent-subscriptions.controller.ts#L175), [operations.controller.ts:88](../src/operations/operations.controller.ts#L88), [main.ts:199](../src/main.ts#L199)
+**Nachweis:** 31 registrierte RPCs je Standardkonfiguration. Das Sicherheitsinventar wird unabhängig gegen die Laufzeitregistrierung geprüft. Der Test vergleicht die vollständige Discovery-Liste mit der Soll-Liste und ruft jede nicht angebotene Methode über den öffentlichen Proxy auf. Er erwartet `UNIMPLEMENTED`, auch für die standardmäßig deaktivierte Benutzerverwaltung. Der experimentelle Zugriffsschutz darf Aufrufe vor der Ausführung mit `PERMISSION_DENIED` abweisen. Beim HTTP-Fallback des SDK für `GET /subscriptions` antwortet der Proxy mit 501.
+
+Nach Neustart von Anwendung und Proxy prüft der Test die Liste erneut, liest Append- und BatchAppend-IDs in Reihenfolge, kontrolliert Delete und Tombstone und ruft Gossip und Monitoring erneut ab. PostgreSQL: Abbruch eines laufenden Scavenges zwischen zwei Batches mit anschließendem Readback über `$all`. Gemeinsamer Scavenging-Test: bereinigte Historie bleibt über Neustart erhalten (MongoDB nur mit explizitem Test-Opt-in). Kein Datenbank-Failover, TLS- oder HA-Nachweis.
+
+**Abnahmelauf:** 60 RPC-Fälle (28 PostgreSQL, 29 MongoDB, 3 KurrentDB-Referenzfälle) und je 4 Scavenging-Fälle pro Factena-Backend. Die CI erfasst die Suite über `npm test`. Für die gezielte Wiederholung ohne externe Referenzverbindung:
+
+```sh
+env -u KURRENTDB_TEST_CONNECTION_STRING E2E_BACKEND=dev npm test -- --runTestsByPath test/rpc-capabilities.e2e-spec.ts test/scavenge.e2e-spec.ts test/mongodb/mongodb-scavenge.e2e-spec.ts
+```
+
+Belege: [test/rpc-capabilities.e2e-spec.ts:236](../test/rpc-capabilities.e2e-spec.ts#L236), [test/rpc-capabilities.e2e-spec.ts:292](../test/rpc-capabilities.e2e-spec.ts#L292), [test/rpc-capabilities.e2e-spec.ts:321](../test/rpc-capabilities.e2e-spec.ts#L321), [test/rpc-capabilities.e2e-spec.ts:376](../test/rpc-capabilities.e2e-spec.ts#L376), [test/contracts/scavenge-contract-suite.ts:81](../test/contracts/scavenge-contract-suite.ts#L81), [test/security-surface-contract.node-test.ts:325](../test/security-surface-contract.node-test.ts#L325)
 
 ### BR02 · Schreibwiederholung und Konkurrenz (P0)
 
@@ -128,4 +138,4 @@ Voraussetzung: BR08. Belege: [adapter-stats.service.ts:207](../src/operations/ad
 
 ## Nächster Abschluss
 
-Zuerst BR01: Alle registrierten Methoden den tatsächlich angebotenen und implementierten Methoden gegenüberstellen. Besonders `PersistentSubscriptions.Create` sowie `Operations.Shutdown` direkt testen, nicht nur über die SDK-Erkennung. Bis zur Implementierung weder Erfolg vortäuschen noch Unterstützung melden. Der Nachweis einer ehrlichen Ablehnung ersetzt keine Umsetzung, falls die Funktion für 1.0 beschlossen wird. Parallel das Soll für BR02 festlegen, bevor das Verhalten eines Backends zum Maßstab für das andere wird.
+BR02: Den Vertrag für wiederholte und konkurrierende Schreibvorgänge festlegen, bevor das Verhalten eines Backends zum Maßstab für das andere wird.

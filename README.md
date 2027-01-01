@@ -195,4 +195,4 @@ The adapter exposes the `Streams` service with support for:
 - `Tombstone(TombstoneReq) returns (TombstoneResp)`
 - `BatchAppend(stream BatchAppendReq) returns (stream BatchAppendResp)`
 
-It also exposes a partial `Operations` service for scavenging endpoints.
+Use `ServerFeatures.GetSupportedMethods` to discover available RPCs. The `Operations` service supports scavenging on PostgreSQL and only with explicit opt-in on MongoDB. Persistent subscription groups and cluster administration are not supported. Direct calls to unimplemented RPCs return `UNIMPLEMENTED`.

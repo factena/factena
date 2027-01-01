@@ -671,9 +671,14 @@ export class PostgresEventStoreService
     const scavengeId = request.options?.scavengeId ?? '';
     const activeScavenge = this.activeScavenges.get(scavengeId);
 
-    if (activeScavenge) {
-      activeScavenge.cancelled = true;
+    if (!activeScavenge) {
+      throw new GrpcStatusError(
+        'No active scavenge on this instance',
+        status.NOT_FOUND,
+      );
     }
+
+    activeScavenge.cancelled = true;
 
     return {
       scavengeId,
