@@ -4,15 +4,38 @@ Ziel: Derselbe fachliche Test läuft über den offiziellen Client gegen PostgreS
 
 ## Arbeitspakete und Abnahme
 
-- [ ] H1 – Bestand erfassen. Versionierte Tests unter `src/` und `test/` einschließlich ausgelagerter Fälle und separater Node-Runner erfassen. Pro Fall Quelle, Verhalten, Ausführungsweg, Testziele und Einordnung prüfen. Hilfsdateien und manuelle Proben separat ausweisen. Statische Deklarationen nicht als ausgeführte Tests zählen.
+- [x] H1 – Bestand erfassen. Versionierte Tests unter `src/` und `test/` einschließlich ausgelagerter Fälle und separater Node-Runner erfassen. Pro Fall Quelle, Verhalten, Ausführungsweg, Testziele und Einordnung prüfen. Hilfsdateien und manuelle Proben separat ausweisen. Statische Deklarationen nicht als ausgeführte Tests zählen.
 - [x] H2 – Pilot `$all`-Positionen. Bisherige Fälle und fehlende PostgreSQL-Abdeckung vor dem Umbau nachweisen. Testkörper in `test/contracts/suites/` übernehmen, über `registerStreamsContractSuite` registrieren. Die alten Prüfungen auf MongoDB und KurrentDB erhalten; PostgreSQL ergänzen. Gleiche Testtitel und Ergebnisse auf allen drei Zielen nachweisen.
 - [x] H3 – Weitere Client-Verträge. Zuerst `resolveLinkTos` und Stream-Cursor, dann Filter, Retention und Wiederanlauf. Pro Migration alte und neue Fälle zuordnen und Negativfälle erhalten. Erst nach grünem Vergleich doppelte Registrierungen entfernen.
 - [x] H4 – Gemischte Tests trennen. Aufbau, Prozesssteuerung und Fehlerauslösung bleiben in Fixtures; beobachtbares Verhalten gemeinsam prüfen. Zuerst konkurrierende Writes und verlorene ACKs für BR02. Beide Gewinnerreihenfolgen und unabhängiges Readback prüfen.
-- [ ] H5 – Regression absichern. Testinventar gegen Runner abgleichen, fehlende oder doppelte Fälle und nicht begründete Skips erkennen. Vollständige lokale CI-Matrix, Lint und Typprüfung. Offene Abweichungen mit verantwortlichem BR-Paket dokumentieren.
+- [x] H5 – Regression absichern. Testinventar gegen Runner abgleichen, fehlende oder doppelte Fälle und nicht begründete Skips erkennen. Vollständige lokale CI-Matrix, Lint und Typprüfung. Offene Abweichungen mit verantwortlichem BR-Paket dokumentieren.
 
-## Erster Stand
+## H1 und H5 – Bestand und Regressionsprüfung
 
-[Dateiinventar](test-inventar.json): 154 erfasste Einstiege nach Namensmuster (`.spec`, `.e2e-spec`, `.test`, `.node-test` mit TS, JS oder CJS). 65 unter `src/`, 48 E2E-Dateien, 41 weitere Einstiegspunkte mit separat zu prüfendem Runner. Erste Zuordnung auf Dateiebene, keine Behauptung über CI-Abdeckung. H1 bleibt bis zur Einzelprüfung offen.
+[Dateiinventar](test-inventar.json) und [Sollmatrix](test-matrix.json) gemeinsam lesen: Die Datei bestimmt Runner, Zielbereich und Einordnung. Die Matrix listet die einzelnen beobachtbaren Fälle je Lauf, bei Jest mit Datei und vollständigem Gruppenpfad. „Gemischt“ bezeichnet einen Test mit technischen Vorbedingungen, nicht automatisch eine Abweichung. Zieldomänen sind keine Behauptung, dass jeder einzelne Test eine echte Datenbank startet.
+
+- 65 Jest-Dateien, 48 E2E-Dateien. Die zwei Referenzdateien sind eine erneute Ausführung vorhandener Einstiege. Ausgelagerte Registrierungen sind über `support[].runners` zugeordnet. 21 ausgelagerte Fallquellen, 55 Hilfsdateien und sechs manuelle Proben unter `test/` werden nicht als zusätzliche Testläufe gezählt.
+- 43 Node-Dateien: 21 direkt im CI-Testjob, 21 separate Einstiege und eine importierte Registrierung. Das Namensmuster allein übersah `mongodb-principal-security.ts` sowie `mongodb-write-auth-config-helper.ts`. `nodeDeclarations` erfasst Quellzeile und Titelvorlage per TypeScript-Syntaxbaum. Schleifen und Untertests sind nicht aus der Anzahl statischer Aufrufe ableitbar. `Node separat` ist **kein** Nachweis einer Ausführung; diese zusätzlichen Sicherheitsprüfungen sind BR03 zugeordnet. Die importierte Datei gehört zu `mongodb-write-auth.test.ts`.
+- Zwei erwartete CLI-Skips aus `cli/test/env-client.spec.js` betreffen SDK-Proben und Trace gegen eine benannte k3d-Umgebung. Im Testjob ist `KCLI_TEST_K3D_ENV` nicht gesetzt. Der separate Lab-Smoke ersetzt diese beiden Proben nicht. Keine erlaubten Jest-Skips. Vier zuvor mehrdeutige Parametertitel haben jetzt einen Fallindex, ohne Testdaten oder Assertions zu ändern.
+
+### Lokaler Nachweis
+
+Ausgangspunkt `5d84985`. Node 26.15.1, isolierte Datenbankcontainer. Build, Dateigrößenprüfung, Lint, Security-Lint und TypeScript bestanden. Testjob lokal mit getrennten Jest-Berichten: 439 Unit-, 425 System- und 77 Referenzausführungen bestanden. Node: 105 CLI-, neun Security- und 64 Posttest-Fälle bestanden. Zusammen 1.119 bestanden, zwei begründet übersprungen. Eine zusätzliche Node-Suitenzeile im Reporter wird geprüft, aber nicht als Test gezählt. Separat: Lab-Smoke auf k3d statt Kind, fünf Worker `PASS` / `Complete`. Kein GitHub-Lauf und kein Nachweis der Produktionsreife. Die betroffenen Suiten wurden nach der Titeländerung erneut ausgeführt; die Nachläufe zählen nicht doppelt.
+
+### CI und Pflege
+
+[CI-Testjob](../.github/workflows/ci.yml) schreibt `unit.json`, `container.json`, `kurrentdb.json` sowie `unit.log`, `security.log`, `posttest.log` in ein eigenes Verzeichnis. `FACTENA_JEST_REPORT_DIR` trennt die beiden E2E-Berichte. Für die Vollprüfung keine externe Referenz, keinen Filter und kein `BR02_ACCEPTANCE=1` verwenden. Der [Prüfer](../scripts/check-test-matrix.cjs) liest den Node-26-Spec-Reporter und gleicht Titel, Status und Summen ab. Die Shell muss Pipeline-Fehler weiterreichen (`pipefail`).
+
+```sh
+node --test scripts/check-test-matrix.test.cjs
+node scripts/check-test-matrix.cjs "$RUNNER_TEMP"
+```
+
+Bei neuen Fällen den Unterschied prüfen und gezielt die Sollmatrix und ggf. das Dateiinventar ergänzen. Nicht blind aus einem fehlerhaften Lauf neu erzeugen. Der Prüfer vergleicht auch die fachlichen Titel zwischen den Zielen. Gegenproben mit fehlendem, doppeltem und umbenanntem MongoDB-Fall sowie unerwartetem Skip schlugen wie vorgesehen an.
+
+**Offene Produktfragen:** BR02-A bleibt mit fünf abweichenden Retry-Antworten offen (siehe H4). BR05 muss die Auflösung tatsächlicher Link-Events klären; gleiche Optionen bei normalen Events belegen keine Link-Auflösung. BR06: MongoDB-Scavenging bleibt ein expliziter Test-Opt-in. Keine dieser Einschränkungen wird durch das Abhaken von H5 aufgehoben.
+
+## Frühere Zwischenstände
 
 H2: Vorher 40 Streams-Fälle je Factena-Backend und vier gesonderte `$all`-Fälle je MongoDB und KurrentDB. Jetzt [gemeinsame Suite](../test/contracts/suites/all-cursor.contract.ts): exakte Position, Position innerhalb eines Batches, zukünftige Position und Wechsel von Historie zu Live-Zustellung. Die Testtitel einschließlich Häufigkeit wurden gegen die bisherigen Läufe abgeglichen. Je 44 bestanden auf PostgreSQL im Testprozess, PostgreSQL im Factena-Container, MongoDB und der isolierten KurrentDB-Referenz. Keine zusätzlichen Container pro Testfall.
 
