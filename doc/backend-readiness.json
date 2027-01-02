@@ -90,17 +90,19 @@
       "id": "BR02",
       "title": "Schreibwiederholung und Konkurrenz",
       "priority": "P0",
-      "postgres": "Im Versuch beide identischen Retries abgelehnt. Revisionskonflikt führt zum Rollback.",
-      "mongodb": "Im Versuch beide Retries bestätigt. Erkennung ist an Bedingungen geknüpft und vergleicht IDs, nicht die Nutzdaten.",
+      "postgres": "Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust alle vier Same-ID-Retries mit Revisionskonflikt abgelehnt; Original unverändert.",
+      "mongodb": "Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust drei Retries bestätigt; NO_STREAM mit geändertem Inhalt abgelehnt. Original unverändert.",
       "acceptance": "Mit zwei Prozessen beide Gewinnerreihenfolgen erzwingen. Genau ein Commit je konkurrierender Revision; bei verlorenem ACK mit gleichen IDs und bei abweichenden Daten die vereinbarte Antwort prüfen. IDs, Positionen, Revisionen und Inhalt unabhängig nachlesen.",
       "evidence": [
         "src/postgres/postgres-event-store.service.ts:210",
         "src/mongodb/mongodb-append-transaction.ts:219",
         "doc/mongodb-id-retry-compatibility.md:1",
-        "test/mongodb/mongodb-exact-contention-process.e2e-spec.ts:1"
+        "test/mongodb/mongodb-exact-contention-process.e2e-spec.ts:1",
+        "test/contracts/suites/write-recovery.contract.ts:1",
+        "test/contracts/write-processes.ts:1"
       ],
       "depends": [],
-      "decision": "Welche Wiederholungen darf Factena bestätigen? NO_STREAM, exakte Revision, Teilbatch, geänderte Nutzdaten und ANY getrennt festlegen.",
+      "decision": "Bei gleicher ID im geprüften Streambereich die Originalrevision und -position bestätigen, auch bei geändertem Inhalt. Teilbatches und ANY separat prüfen.",
       "acceptance_id": "BR02-A",
       "verification": "offen",
       "approval": "Vorschlag",
@@ -171,7 +173,7 @@
         "src/postgres/postgres-event-store.service.ts:232",
         "src/mongodb/mongodb-append-transaction.ts:25",
         "src/mongodb/mongodb-subscription-notifier.ts:1",
-        "test/mongodb/mongodb-all-cursor.e2e-spec.ts:1"
+        "test/contracts/suites/all-cursor.contract.ts:15"
       ],
       "depends": [
         "BR04"

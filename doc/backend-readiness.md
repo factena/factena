@@ -61,12 +61,16 @@ Belege: [test/rpc-capabilities.e2e-spec.ts:236](../test/rpc-capabilities.e2e-spe
 
 ### BR02 · Schreibwiederholung und Konkurrenz (P0)
 
-- **PostgreSQL:** Im Versuch beide identischen Retries abgelehnt. Revisionskonflikt führt zum Rollback.
-- **MongoDB:** Im Versuch beide Retries bestätigt. Erkennung ist an Bedingungen geknüpft und vergleicht IDs, nicht die Nutzdaten.
-- **Entscheidung:** Welche Wiederholungen darf Factena bestätigen? NO_STREAM, exakte Revision, Teilbatch, geänderte Nutzdaten und ANY getrennt festlegen.
+Vorarbeit: [BR02.0 – Testinfrastruktur harmonisieren](test-harmonisierung.md).
+
+- **PostgreSQL:** Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust alle vier Same-ID-Retries mit Revisionskonflikt abgelehnt; Original unverändert.
+- **MongoDB:** Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust drei Retries bestätigt; NO_STREAM mit geändertem Inhalt abgelehnt. Original unverändert.
+- **Entscheidung:** Bei gleicher ID im geprüften Streambereich die Originalrevision und -position bestätigen, auch bei geändertem Inhalt. Teilbatches und ANY separat prüfen.
 - [ ] **BR02-A** Mit zwei Prozessen beide Gewinnerreihenfolgen erzwingen. Genau ein Commit je konkurrierender Revision; bei verlorenem ACK mit gleichen IDs und bei abweichenden Daten die vereinbarte Antwort prüfen. IDs, Positionen, Revisionen und Inhalt unabhängig nachlesen.
 
 Belege: [postgres-event-store.service.ts:210](../src/postgres/postgres-event-store.service.ts#L210), [mongodb-append-transaction.ts:219](../src/mongodb/mongodb-append-transaction.ts#L219), [mongodb-id-retry-compatibility.md:1](../doc/mongodb-id-retry-compatibility.md#L1), [mongodb-exact-contention-process.e2e-spec.ts:1](../test/mongodb/mongodb-exact-contention-process.e2e-spec.ts#L1)
+
+[H4: Versuchsaufbau und strikter BR02-A-Lauf](test-harmonisierung.md) – 11/16 bestanden, fünf abweichende Retry-Antworten.
 
 ### BR03 · Öffentlicher Zugriffsschutz (P0)
 
@@ -90,7 +94,7 @@ Voraussetzung: BR02. Belege: [event-store-backend.ts:45](../src/event-store/even
 - **MongoDB:** Transaktionaler Zähler; Change Stream dient zur Benachrichtigung.
 - [ ] **BR05-A** Ersten Writer vor Commit halten, zweiten starten; Commit und Rollback getrennt testen. Laufendes und wiederaufgenommenes $all sowie Stream-Abos gegen gespeicherte IDs und beide Positionsfelder vergleichen. Keine ausgelassenen Commits.
 
-Voraussetzung: BR04. Belege: [postgres-global-order.md:3](../doc/postgres-global-order.md#L3), [postgres-event-store.service.ts:232](../src/postgres/postgres-event-store.service.ts#L232), [mongodb-append-transaction.ts:25](../src/mongodb/mongodb-append-transaction.ts#L25), [mongodb-subscription-notifier.ts:1](../src/mongodb/mongodb-subscription-notifier.ts#L1), [mongodb-all-cursor.e2e-spec.ts:1](../test/mongodb/mongodb-all-cursor.e2e-spec.ts#L1)
+Voraussetzung: BR04. Belege: [postgres-global-order.md:3](../doc/postgres-global-order.md#L3), [postgres-event-store.service.ts:232](../src/postgres/postgres-event-store.service.ts#L232), [mongodb-append-transaction.ts:25](../src/mongodb/mongodb-append-transaction.ts#L25), [mongodb-subscription-notifier.ts:1](../src/mongodb/mongodb-subscription-notifier.ts#L1), [all-cursor.contract.ts:15](../test/contracts/suites/all-cursor.contract.ts#L15)
 
 ### BR06 · Löschen und Aufbewahrung (P1)
 
