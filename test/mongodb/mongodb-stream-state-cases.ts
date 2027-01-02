@@ -377,25 +377,6 @@ export function runMongoStreamStateCases(
     ).rejects.toBeInstanceOf(WrongExpectedVersionError);
   });
 
-  it('rejects a retry that reuses an event ID with different content', async () => {
-    const original = jsonEvent({ type: 'original', data: { n: 1 } });
-
-    await client.appendToStream('retry-changed-content', original, {
-      streamState: NO_STREAM,
-    });
-    const changed = jsonEvent({
-      id: original.id,
-      type: 'original',
-      data: { n: 2 },
-    });
-
-    await expect(
-      client.appendToStream('retry-changed-content', changed, {
-        streamState: NO_STREAM,
-      }),
-    ).rejects.toBeInstanceOf(WrongExpectedVersionError);
-  });
-
   it('atomically appends, reads and rejects a stale expected revision', async () => {
     const stream = 'mongo-test';
 

@@ -86,28 +86,49 @@ function check(expected, actual) {
   }
 }
 
-function reports(dir) {
+function reports(dir, load = read) {
   const data = {};
 
   for (const phase of ['unit', 'container', 'kurrentdb']) {
-    data[phase] = jestCases(JSON.parse(read(join(dir, `${phase}.json`))));
+    data[phase] = jestCases(JSON.parse(load(join(dir, `${phase}.json`))));
   }
   data.node = {};
 
   for (const phase of ['unit', 'security', 'posttest']) {
-    const log = stripVTControlCharacters(read(join(dir, `${phase}.log`)));
-    const results = nodeCases(log);
-    // Node's spec reporter prints one check mark for each suite as well as each test.
-    const totals = [...log.matchAll(/^ℹ (?:tests|suites) (\d+)$/gm)];
-    const count = totals.reduce((sum, match) => sum + Number(match[1]), 0);
-    if (
-      !count ||
-      count !== results.length ||
-      /^ℹ (?:fail|todo|cancelled) [1-9]/m.test(log)
-    ) {
+    const log = stripVTControlCharacters(load(join(dir, `${phase}.log`)));
+    const segments = log.split(/^ℹ duration_ms [\d.]+\r?$/m);
+    const tail = segments.pop();
+    const incomplete = () => {
       throw new Error(`incomplete Node report: ${phase}`);
-    }
-    data.node[phase] = results;
+    };
+    if (!segments.length || nodeCases(tail).length || /^ℹ /m.test(tail))
+      incomplete();
+    data.node[phase] = segments.flatMap((segment) => {
+      const results = nodeCases(segment);
+      const fields = [
+        ...segment.matchAll(
+          /^ℹ (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)$/gm,
+        ),
+      ];
+      const totals = Object.fromEntries(
+        fields.map(([, key, value]) => [key, Number(value)]),
+      );
+      // Node prints one check mark per suite in addition to the tests.
+      if (
+        fields.length !== 7 ||
+        Object.keys(totals).length !== 7 ||
+        !totals.tests ||
+        totals.fail ||
+        totals.cancelled ||
+        totals.todo ||
+        totals.tests !== totals.pass + totals.skipped ||
+        totals.skipped !==
+          results.filter((result) => result.startsWith('skipped:')).length ||
+        totals.tests + totals.suites !== results.length
+      )
+        incomplete();
+      return results;
+    });
   }
   return data;
 }

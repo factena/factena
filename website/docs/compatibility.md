@@ -25,9 +25,10 @@ PostgreSQL global positions use a sequence rather than full KurrentDB position s
 
 For eligible retries, Factena uses the KurrentDB convention of matching event IDs in order at the stream revisions immediately following the expected revision. A match acknowledges the existing events without rewriting them. The returned revision and position refer to the last matched event, not necessarily the current end of the stream.
 
-Support currently differs by backend:
+Both PostgreSQL and MongoDB compare IDs, not event types, data or metadata. A retry with changed content can succeed without storing the change. Use a new ID for a correction.
 
-- **MongoDB** can recognize retries with an exact numeric expected revision by ID alone. It does not compare the event type, data or metadata on this path. Initial writes with `NO_STREAM` use a separate, stricter check that also compares content. Retention settings or stream recreation can prevent recognition.
-- **PostgreSQL** can return `WrongExpectedVersion` for an identical retry even when the original append succeeded.
+- With `NO_STREAM`, recognition is limited to one event while it is still the stream’s only event at revision 0. Do not rely on replaying an initial batch or a create request after later appends.
+- With a numeric expected revision, the entire submitted range must already exist in order. A prefix can match, even if later events have been appended. A mismatched ID or a range extending past the last event results in a revision conflict.
+- Use ordinary, live streams. System streams, metadata, retention and recreation can prevent recognition. MongoDB also requires valid retry markers on the stream and each matching event; older data without those markers cannot be recognized.
 
 Event IDs do not guarantee exactly-once delivery. Do not rely on deduplication with `ANY`. See [Event IDs and retries](clients.md#event-ids-and-retries) for client responsibilities and recovery after a lost reply.

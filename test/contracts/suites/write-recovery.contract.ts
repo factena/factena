@@ -11,7 +11,6 @@ type Fixture = Awaited<ReturnType<typeof setupWriteProcesses>>;
 export function registerWriteRecovery(
   name: string,
   setup: () => Promise<Fixture>,
-  expectedReply: (mode: string, amount: number) => 'conflict' | 'ack',
 ) {
   describe(`Write recovery: ${name}`, () => {
     let fixture: Fixture;
@@ -147,6 +146,27 @@ export function registerWriteRecovery(
             );
             const [reply] = await Promise.allSettled([retry]);
 
+            if (name === 'postgres') {
+              const compact = original.id.replaceAll('-', '');
+              const replay = (id: string) =>
+                fixture.client.appendToStream(
+                  stream,
+                  jsonEvent({ id, type: 'candidate', data: original.data }),
+                  { streamState: state },
+                );
+
+              for (const id of [compact, `{${original.id.toUpperCase()}}`]) {
+                await expect(replay(id)).resolves.toMatchObject({
+                  nextExpectedRevision: revision,
+                  position: before.at(-1)!.position,
+                });
+              }
+
+              await expect(replay(`-${compact}`)).rejects.toBeInstanceOf(
+                WrongExpectedVersionError,
+              );
+            }
+
             await expect(
               fixture.client.appendToStream(
                 stream,
@@ -156,21 +176,13 @@ export function registerWriteRecovery(
             ).rejects.toBeInstanceOf(WrongExpectedVersionError);
             expect(await read(stream)).toEqual(before);
 
-            if (expectedReply(mode, amount) === 'conflict') {
-              expect(reply.status).toBe('rejected');
-
-              if (reply.status === 'rejected') {
-                expect(reply.reason).toBeInstanceOf(WrongExpectedVersionError);
-              }
-            } else {
-              expect(reply).toMatchObject({
-                status: 'fulfilled',
-                value: {
-                  nextExpectedRevision: revision,
-                  position: before.at(-1)!.position,
-                },
-              });
-            }
+            expect(reply).toMatchObject({
+              status: 'fulfilled',
+              value: {
+                nextExpectedRevision: revision,
+                position: before.at(-1)!.position,
+              },
+            });
           },
         );
       });

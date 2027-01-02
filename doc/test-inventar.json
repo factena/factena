@@ -171,8 +171,7 @@
     {"line": 268, "title": "matches KurrentDB when retrying an exact NO_STREAM append", "triage": "gemischt", "gate": "BR02"},
     {"line": 324, "title": "preserves positions across a wrong revision and an exact retry", "triage": "Vertragskandidat", "gate": "BR02"},
     {"line": 366, "title": "does not mistake separately appended events for one retried batch", "triage": "Vertragskandidat", "gate": "BR02"},
-    {"line": 380, "title": "rejects a retry that reuses an event ID with different content", "triage": "Vertragskandidat", "gate": "BR02"},
-    {"line": 399, "title": "atomically appends, reads and rejects a stale expected revision", "triage": "Vertragskandidat", "gate": "BR02"}
+    {"line": 380, "title": "atomically appends, reads and rejects a stale expected revision", "triage": "Vertragskandidat", "gate": "BR02"}
   ],
   "H3.2": [
     {"source": "test/contracts/suites/stream-lifecycle.contract.ts", "title": "applies and replaces truncateBefore and maxAge policies without changing $all"},
